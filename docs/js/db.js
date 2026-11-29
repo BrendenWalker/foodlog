@@ -918,6 +918,47 @@ export function calorieFloor(sex) {
   return sex === "male" ? 1500 : 1200;
 }
 
+const TREND_BAND = 0.1;
+
+function daysBetween(earlier, later) {
+  if (!isDateKey(earlier) || !isDateKey(later)) return null;
+  const [y1, m1, d1] = earlier.split("-").map(Number);
+  const [y2, m2, d2] = later.split("-").map(Number);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+}
+
+// One kcal offset on top of the Mifflin target. Outside ±0.1 lb/week, step once
+// by 500 kcal per lb/week, then wait out the window. No rate yet keeps the formula.
+export function applyTrendAdjust({ formula, goal, rate, adjust, offset = 0, adjustOn = null, today, floor }) {
+  const mode = adjust === "7" || adjust === "30" ? adjust : "off";
+  const windowDays = mode === "7" ? 7 : mode === "30" ? 30 : 0;
+  const known = windowDays !== 0 && rate != null && Number.isFinite(rate);
+  if (!known) {
+    return {
+      calories: formula,
+      adjust: mode,
+      adjustKcal: 0,
+      adjustOn: null,
+      blocked: formula < floor,
+      rate: null,
+    };
+  }
+  let held = Number.isInteger(offset) ? offset : 0;
+  let nextOn = isDateKey(adjustOn) ? adjustOn : null;
+  const elapsed = nextOn == null ? null : daysBetween(nextOn, today);
+  const cooled = nextOn == null || (elapsed != null && elapsed >= windowDays);
+  if (Math.abs(rate - goal) > TREND_BAND + 1e-9 && cooled) {
+    held += Math.round((rate - goal) * 500);
+    nextOn = today;
+  }
+  let calories = formula + held;
+  if (calories < floor) {
+    calories = floor;
+    held = floor - formula;
+  }
+  return { calories, adjust: mode, adjustKcal: held, adjustOn: nextOn, blocked: false, rate };
+}
+
 export function validProfile(profile) {
   if (!profile || (profile.sex !== "male" && profile.sex !== "female")) return false;
   if (!isPositiveInt(profile.age) || profile.age < BODY_LIMITS.ageMin || profile.age > BODY_LIMITS.ageMax) return false;
@@ -947,6 +988,18 @@ export function profileFromTarget(record) {
   return validProfile(profile) ? profile : null;
 }
 
+export function targetAdjust(record) {
+  return record && (record.adjust === "7" || record.adjust === "30") ? record.adjust : "off";
+}
+
+export function targetOffset(record) {
+  if (targetAdjust(record) === "off") return { adjustKcal: 0, adjustOn: null };
+  return {
+    adjustKcal: Number.isInteger(record.adjustKcal) ? record.adjustKcal : 0,
+    adjustOn: isDateKey(record.adjustOn) ? record.adjustOn : null,
+  };
+}
+
 export function setTarget(effectiveDate, calories, profile = null, mode = "manual") {
   const resolved = mode === "calculated" ? "calculated" : "manual";
   const record = { effectiveDate, calories, mode: resolved };
@@ -957,6 +1010,11 @@ export function setTarget(effectiveDate, calories, profile = null, mode = "manua
     record.heightIn = profile.heightIn;
     record.lbPerWeek = profile.lbPerWeek;
     record.activity = profile.activity;
+    if (profile.adjust === "7" || profile.adjust === "30") {
+      record.adjust = profile.adjust;
+      record.adjustKcal = Number.isInteger(profile.adjustKcal) ? profile.adjustKcal : 0;
+      if (isDateKey(profile.adjustOn)) record.adjustOn = profile.adjustOn;
+    }
   }
   return openDb().then((db) => {
     const tx = db.transaction("targets", "readwrite");
@@ -1241,12 +1299,35 @@ function copyTarget(raw, index) {
     activity: raw.activity == null ? "sedentary" : raw.activity,
   };
   if (!validProfile(profile)) fail(`Calorie target ${index} has an invalid body profile.`);
-  return {
+  const saved = {
     effectiveDate: raw.effectiveDate,
     calories: raw.calories,
     mode: "calculated",
     ...profile,
   };
+  const adjust = copyAdjust(raw, index);
+  if (adjust) Object.assign(saved, adjust);
+  return saved;
+}
+
+function copyAdjust(raw, index) {
+  if (raw.adjust == null) return null;
+  if (raw.adjust !== "off" && raw.adjust !== "7" && raw.adjust !== "30") {
+    fail(`Calorie target ${index} has an invalid adjust setting.`);
+  }
+  if (raw.adjust === "off") return null;
+  const adjustKcal = raw.adjustKcal == null ? 0 : raw.adjustKcal;
+  if (typeof adjustKcal !== "number" || !Number.isInteger(adjustKcal) || !Number.isSafeInteger(adjustKcal)) {
+    fail(`Calorie target ${index} has an invalid calorie adjustment.`);
+  }
+  const extra = { adjust: raw.adjust, adjustKcal };
+  if (raw.adjustOn != null) {
+    if (!isDateKey(raw.adjustOn) || raw.adjustOn > todayKey()) {
+      fail(`Calorie target ${index} has an invalid adjust date.`);
+    }
+    extra.adjustOn = raw.adjustOn;
+  }
+  return extra;
 }
 
 function copyWeight(raw, index) {
@@ -1653,6 +1734,86 @@ function selfCheckImport() {
   });
   assertImport(legacyWeight.targets[0].mode === "calculated", "legacy profile gets calculated mode");
   assertImport(legacyWeight.targets[0].weightLb == null, "legacy weightLb is ignored");
+  assertImport(targetAdjust(calcImport.targets[0]) === "off", "legacy calculated target does not adjust");
+  assertImport(calcImport.targets[0].adjust == null, "legacy import omits adjust");
+
+  const adjustedImport = validateImport({
+    schemaVersion: 4,
+    foods: [],
+    entries: [],
+    targets: [
+      {
+        effectiveDate: "2026-01-01",
+        calories: 1800,
+        mode: "calculated",
+        sex: "male",
+        age: 40,
+        heightIn: 72,
+        lbPerWeek: 1,
+        activity: "sedentary",
+        adjust: "30",
+        adjustKcal: -150,
+        adjustOn: "2026-11-01",
+      },
+    ],
+    weights: [],
+    foodComponents: [],
+    weightGoals: [],
+  });
+  assertImport(adjustedImport.targets[0].adjust === "30", "import keeps adjust window");
+  assertImport(adjustedImport.targets[0].adjustKcal === -150, "import keeps calorie offset");
+  assertImport(adjustedImport.targets[0].adjustOn === "2026-11-01", "import keeps adjust date");
+  assertImportFails(
+    () =>
+      validateImport({
+        schemaVersion: 4,
+        foods: [],
+        entries: [],
+        targets: [
+          {
+            effectiveDate: "2026-01-01",
+            calories: 1800,
+            mode: "calculated",
+            sex: "male",
+            age: 40,
+            heightIn: 72,
+            lbPerWeek: 1,
+            activity: "sedentary",
+            adjust: "week",
+          },
+        ],
+        weights: [],
+        foodComponents: [],
+        weightGoals: [],
+      }),
+    "adjust setting",
+  );
+  assertImportFails(
+    () =>
+      validateImport({
+        schemaVersion: 4,
+        foods: [],
+        entries: [],
+        targets: [
+          {
+            effectiveDate: "2026-01-01",
+            calories: 1800,
+            mode: "calculated",
+            sex: "male",
+            age: 40,
+            heightIn: 72,
+            lbPerWeek: 1,
+            activity: "sedentary",
+            adjust: "7",
+            adjustKcal: 1.5,
+          },
+        ],
+        weights: [],
+        foodComponents: [],
+        weightGoals: [],
+      }),
+    "calorie adjustment",
+  );
 }
 
 function selfCheckServing() {
@@ -1890,7 +2051,118 @@ function selfCheckCategories() {
   );
 }
 
+function selfCheckTrendAdjust() {
+  const today = "2026-11-28";
+  const floor = 1500;
+  const off = applyTrendAdjust({
+    formula: 1800,
+    goal: 1,
+    rate: 2,
+    adjust: "off",
+    offset: -400,
+    adjustOn: "2026-11-01",
+    today,
+    floor,
+  });
+  assertImport(off.calories === 1800 && off.adjust === "off" && off.adjustKcal === 0 && off.adjustOn == null, "no adjust ignores the trend");
+  assertImport(off.blocked === false, "formula above the floor can save");
+  const under = applyTrendAdjust({ formula: 1400, goal: 1, rate: null, adjust: "off", today, floor });
+  assertImport(under.blocked === true && under.calories === 1400, "formula under the floor is blocked");
+
+  const waiting = applyTrendAdjust({
+    formula: 1800,
+    goal: 1,
+    rate: null,
+    adjust: "30",
+    offset: -200,
+    adjustOn: "2026-11-01",
+    today,
+    floor,
+  });
+  assertImport(
+    waiting.calories === 1800 && waiting.adjust === "30" && waiting.adjustKcal === 0 && waiting.adjustOn == null && waiting.blocked === false,
+    "no rate yet keeps the formula",
+  );
+
+  const held = applyTrendAdjust({
+    formula: 2000,
+    goal: 1,
+    rate: 1.05,
+    adjust: "7",
+    offset: -100,
+    adjustOn: "2026-11-20",
+    today,
+    floor,
+  });
+  assertImport(held.calories === 1900 && held.adjustKcal === -100 && held.adjustOn === "2026-11-20", "inside the band keeps the offset");
+  const edge = applyTrendAdjust({
+    formula: 2000,
+    goal: 1,
+    rate: 1.1,
+    adjust: "30",
+    offset: 50,
+    adjustOn: "2026-11-01",
+    today,
+    floor,
+  });
+  assertImport(edge.calories === 2050 && edge.adjustOn === "2026-11-01", "0.1 lb/week is still inside the band");
+
+  const faster = applyTrendAdjust({ formula: 2000, goal: 1, rate: 1.4, adjust: "30", offset: 0, today, floor });
+  assertImport(faster.calories === 2200 && faster.adjustKcal === 200 && faster.adjustOn === today, "losing too fast raises calories");
+  const slower = applyTrendAdjust({ formula: 2000, goal: 1, rate: 0.6, adjust: "7", offset: 0, today, floor });
+  assertImport(slower.calories === 1800 && slower.adjustKcal === -200 && slower.adjustOn === today, "losing too slow lowers calories");
+
+  const cooling = applyTrendAdjust({
+    formula: 2000,
+    goal: 1,
+    rate: 1.4,
+    adjust: "7",
+    offset: 200,
+    adjustOn: "2026-11-25",
+    today,
+    floor,
+  });
+  assertImport(cooling.calories === 2200 && cooling.adjustKcal === 200 && cooling.adjustOn === "2026-11-25", "cooldown holds the offset");
+  const sameDay = applyTrendAdjust({
+    formula: 2000,
+    goal: 1,
+    rate: 1.4,
+    adjust: "7",
+    offset: 200,
+    adjustOn: today,
+    today,
+    floor,
+  });
+  assertImport(sameDay.adjustOn === today && sameDay.adjustKcal === 200, "same-day save does not step again");
+  const backward = applyTrendAdjust({
+    formula: 2000,
+    goal: 1,
+    rate: 1.4,
+    adjust: "30",
+    offset: 200,
+    adjustOn: "2026-11-29",
+    today,
+    floor,
+  });
+  assertImport(backward.adjustKcal === 200 && backward.adjustOn === "2026-11-29", "a future adjust date does not step");
+  const stepped = applyTrendAdjust({
+    formula: 2000,
+    goal: 1,
+    rate: 1.4,
+    adjust: "7",
+    offset: 200,
+    adjustOn: "2026-11-21",
+    today,
+    floor,
+  });
+  assertImport(stepped.calories === 2400 && stepped.adjustKcal === 400 && stepped.adjustOn === today, "step again after the wait");
+
+  const clamped = applyTrendAdjust({ formula: 1600, goal: 1, rate: 0.4, adjust: "7", offset: 0, today, floor });
+  assertImport(clamped.calories === 1500 && clamped.adjustKcal === -100 && clamped.adjustOn === today && clamped.blocked === false, "floor clamp stores the offset");
+}
+
 selfCheckImport();
 selfCheckServing();
 selfCheckPace();
 selfCheckCategories();
+selfCheckTrendAdjust();

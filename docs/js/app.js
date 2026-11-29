@@ -17,6 +17,7 @@ import {
   LOSS_RATES,
   activityFactor,
   addEntry,
+  applyTrendAdjust,
   calorieFloor,
   dailyTargetCalories,
   defaultCategories,
@@ -66,13 +67,14 @@ import {
   servingText,
   profileFromTarget,
   setTarget,
+  targetAdjust,
   targetMode,
+  targetOffset,
   validProfile,
   validateImport,
 } from "./db.js";
 import {
   goalProgress,
-  latestTrend,
   progressGoals,
   rateMeetsTarget,
   totalLoss,
@@ -122,6 +124,7 @@ let undoTimer = 0;
 let settingsTarget = null;
 let settingsTried = false;
 let settingsTrendLb = null;
+let settingsSeries = [];
 let servingFood = null;
 let mealDraft = null;
 let mealSession = null;
@@ -663,10 +666,77 @@ function fillTargetForm(record) {
   for (const input of $("target-form").querySelectorAll('input[name="lb-per-week"]')) {
     input.checked = record != null && Number(input.value) === record.lbPerWeek;
   }
+  const adjust = targetAdjust(record);
+  for (const input of $("target-form").querySelectorAll('input[name="adjust-target"]')) {
+    input.checked = input.value === adjust;
+  }
 }
 
 function trendWeightOk(trendLb) {
   return typeof trendLb === "number" && Number.isFinite(trendLb) && trendLb >= BODY_LIMITS.weightMin && trendLb <= BODY_LIMITS.weightMax;
+}
+
+function readAdjust() {
+  const value = checkedValue("adjust-target");
+  return value === "7" || value === "30" ? value : "off";
+}
+
+function rememberWeights(logs) {
+  settingsSeries = trendSeries(logs);
+  settingsTrendLb = settingsSeries.length ? settingsSeries[settingsSeries.length - 1].trend : null;
+}
+
+const MIFFLIN_HINT =
+  "Uses your current weight trend. Mifflin–St Jeor times activity level, minus 500 kcal for each pound per week.";
+
+function adjustHint(adjust, rate) {
+  if (adjust !== "7" && adjust !== "30") return MIFFLIN_HINT;
+  const days = adjust === "7" ? "7" : "30";
+  if (rate == null) return `${MIFFLIN_HINT} Not enough weigh-ins for a ${days}-day trend yet.`;
+  return `${MIFFLIN_HINT} If the ${days}-day trend is more than 0.1 lb/week off the goal, the target steps by 500 kcal for each pound per week, then waits ${days} days.`;
+}
+
+function adjustBaseline(profile, adjust) {
+  const empty = { adjustKcal: 0, adjustOn: null };
+  if (!settingsTarget || targetMode(settingsTarget) !== "calculated") return empty;
+  const stored = profileFromTarget(settingsTarget);
+  if (!stored) return empty;
+  if (
+    stored.sex !== profile.sex ||
+    stored.age !== profile.age ||
+    stored.heightIn !== profile.heightIn ||
+    stored.lbPerWeek !== profile.lbPerWeek ||
+    stored.activity !== profile.activity ||
+    targetAdjust(settingsTarget) !== adjust
+  ) {
+    return empty;
+  }
+  return targetOffset(settingsTarget);
+}
+
+function profileWithAdjust(profile, result) {
+  const saved = { ...profile };
+  if (result.adjust === "7" || result.adjust === "30") {
+    saved.adjust = result.adjust;
+    saved.adjustKcal = result.adjustKcal;
+    if (result.adjustOn) saved.adjustOn = result.adjustOn;
+  }
+  return saved;
+}
+
+function resolveCalculated(profile, adjust) {
+  const mode = adjust === "7" || adjust === "30" ? adjust : "off";
+  const baseline = adjustBaseline(profile, mode);
+  return applyTrendAdjust({
+    formula: dailyTargetCalories({ ...profile, weightLb: settingsTrendLb }),
+    goal: profile.lbPerWeek,
+    rate: mode === "off" ? null : weeklyRate(settingsSeries, mode === "7" ? 7 : 30),
+    adjust: mode,
+    offset: baseline.adjustKcal,
+    adjustOn: baseline.adjustOn,
+    today: todayKey(),
+    floor: calorieFloor(profile.sex),
+  });
 }
 
 function paintPreview() {
@@ -688,14 +758,15 @@ function paintPreview() {
     else setError("target-error", "Log a weight on the Weight page first.");
     return;
   }
-  const calories = dailyTargetCalories({ ...profile.value, weightLb: settingsTrendLb });
+  const result = resolveCalculated(profile.value, readAdjust());
   const floor = calorieFloor(profile.value.sex);
-  preview.textContent = `Eat ${formatNum(calories)} kcal / day`;
+  preview.textContent = `Eat ${formatNum(result.calories)} kcal / day`;
   preview.classList.remove("is-current");
   hint.hidden = false;
+  hint.textContent = adjustHint(result.adjust, result.rate);
   setError(
     "target-error",
-    calories < floor ? `${formatNum(calories)} kcal is under the ${formatNum(floor)} kcal minimum.` : "",
+    result.blocked ? `${formatNum(result.calories)} kcal is under the ${formatNum(floor)} kcal minimum.` : "",
   );
 }
 
@@ -731,7 +802,7 @@ function onProfileInput() {
 async function renderSettings() {
   const [targets, logs] = await Promise.all([getTargets(), getAllWeights()]);
   settingsTarget = targetRecordFor(todayKey(), targets);
-  settingsTrendLb = latestTrend(logs);
+  rememberWeights(logs);
   if (!$("target-form").contains(document.activeElement)) {
     settingsTried = false;
     fillTargetForm(settingsTarget);
@@ -749,12 +820,31 @@ async function refreshCalculatedTargetIfNeeded() {
     if (targetMode(current) !== "calculated") return;
     const profile = profileFromTarget(current);
     if (!profile) return;
-    const trendLb = latestTrend(logs);
+    const series = trendSeries(logs);
+    const trendLb = series.length ? series[series.length - 1].trend : null;
     if (!trendWeightOk(trendLb)) return;
-    const calories = dailyTargetCalories({ ...profile, weightLb: trendLb });
-    if (calories < calorieFloor(profile.sex)) return;
-    if (current && current.calories === calories) return;
-    await setTarget(todayKey(), calories, profile, "calculated");
+    const adjust = targetAdjust(current);
+    const offset = targetOffset(current);
+    const result = applyTrendAdjust({
+      formula: dailyTargetCalories({ ...profile, weightLb: trendLb }),
+      goal: profile.lbPerWeek,
+      rate: adjust === "off" ? null : weeklyRate(series, adjust === "7" ? 7 : 30),
+      adjust,
+      offset: offset.adjustKcal,
+      adjustOn: offset.adjustOn,
+      today: todayKey(),
+      floor: calorieFloor(profile.sex),
+    });
+    if (result.blocked) return;
+    if (
+      current.calories === result.calories &&
+      targetAdjust(current) === result.adjust &&
+      (current.adjustKcal || 0) === result.adjustKcal &&
+      (current.adjustOn || null) === result.adjustOn
+    ) {
+      return;
+    }
+    await setTarget(todayKey(), result.calories, profileWithAdjust(profile, result), "calculated");
   } catch (error) {
     console.error(error);
   }
@@ -1424,11 +1514,11 @@ async function onSaveTarget(event) {
     setError("target-error", "Log a weight on the Weight page first.");
     return;
   }
-  const calories = dailyTargetCalories({ ...profile.value, weightLb: settingsTrendLb });
-  const floor = calorieFloor(profile.value.sex);
-  if (calories < floor) return;
-  await setTarget(todayKey(), calories, profile.value, "calculated");
-  settingsTarget = { effectiveDate: todayKey(), calories, mode: "calculated", ...profile.value };
+  const result = resolveCalculated(profile.value, readAdjust());
+  if (result.blocked) return;
+  const savedProfile = profileWithAdjust(profile.value, result);
+  await setTarget(todayKey(), result.calories, savedProfile, "calculated");
+  settingsTarget = { effectiveDate: todayKey(), calories: result.calories, mode: "calculated", ...savedProfile };
   settingsTried = false;
   setSettingsMsg("Saved.");
 }
@@ -1496,7 +1586,7 @@ async function onImportFile(event) {
     fillCategorySelect();
     const [targets, logs] = await Promise.all([ensureDefaultTarget(todayKey()), getAllWeights()]);
     settingsTarget = targetRecordFor(todayKey(), targets);
-    settingsTrendLb = latestTrend(logs);
+    rememberWeights(logs);
     settingsTried = false;
     fillTargetForm(settingsTarget);
     clearTargetErrors();

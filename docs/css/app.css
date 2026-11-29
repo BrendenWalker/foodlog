@@ -352,13 +352,23 @@ legend {
 }
 
 .choice-row,
-.rate-row {
+.rate-row,
+.adjust-row {
   display: grid;
   gap: 8px;
 }
 
 .choice-row {
   grid-template-columns: 1fr 1fr;
+}
+
+.adjust-row {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.adjust-row .choice {
+  min-width: 0;
+  font-size: 0.95rem;
 }
 
 .rate-row {

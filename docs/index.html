@@ -293,6 +293,15 @@
             </fieldset>
             <p id="rate-error" class="error" hidden></p>
 
+            <fieldset>
+              <legend>Adjust target?</legend>
+              <div class="adjust-row">
+                <label class="choice"><input type="radio" name="adjust-target" value="off" checked />No</label>
+                <label class="choice"><input type="radio" name="adjust-target" value="7" />7 day avg</label>
+                <label class="choice"><input type="radio" name="adjust-target" value="30" />30 day avg</label>
+              </div>
+            </fieldset>
+
             <p id="target-preview"></p>
             <p id="target-hint" class="hint" hidden>Uses your current weight trend. Mifflin–St Jeor times activity level, minus 500 kcal for each pound per week.</p>
             <p id="target-error" class="error" hidden></p>
