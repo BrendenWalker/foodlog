@@ -248,6 +248,39 @@ export function compositeFoodIds(components) {
   return ids;
 }
 
+// True when a component chain walks back into a parent, including a meal that contains itself.
+function mealComponentCycle(components) {
+  const children = new Map();
+  for (const row of components) {
+    if (!row || typeof row.foodId !== "string" || typeof row.componentFoodId !== "string") continue;
+    let list = children.get(row.foodId);
+    if (!list) {
+      list = [];
+      children.set(row.foodId, list);
+    }
+    list.push(row.componentFoodId);
+  }
+  const state = new Map();
+  const visit = (id) => {
+    const mark = state.get(id);
+    if (mark === 1) return true;
+    if (mark === 2) return false;
+    state.set(id, 1);
+    const next = children.get(id);
+    if (next) {
+      for (const child of next) {
+        if (visit(child)) return true;
+      }
+    }
+    state.set(id, 2);
+    return false;
+  };
+  for (const id of children.keys()) {
+    if (visit(id)) return true;
+  }
+  return false;
+}
+
 export function getTargets() {
   return readAll("targets");
 }
@@ -424,6 +457,27 @@ export function scaleByGrams(baseCalories, baseServing, grams) {
   const calories = Math.round(baseCalories * (grams / base));
   if (!isPositiveInt(calories)) return { error: "That portion is too small to log." };
   return { calories, grams };
+}
+
+// Largest whole gram count whose scaled kcal is at least 1 and no more than targetKcal.
+// Null when the serving is not grams, or when 1 g is already over the target.
+export function gramsForKcal(baseCalories, baseServing, targetKcal) {
+  const base = gramsInServing(baseServing);
+  if (!isPositiveInt(baseCalories) || base == null || !isPositiveInt(targetKcal)) return null;
+  let grams = Math.round((targetKcal * base) / baseCalories);
+  if (!Number.isFinite(grams)) return null;
+  if (grams > GRAM_MAX) grams = GRAM_MAX;
+  if (grams < 1) grams = 1;
+  const caloriesAt = (amount) => Math.round(baseCalories * (amount / base));
+  while (grams > 1 && caloriesAt(grams) > targetKcal) grams -= 1;
+  const fitted = caloriesAt(grams);
+  if (!isPositiveInt(fitted) || fitted > targetKcal) return null;
+  while (grams < GRAM_MAX) {
+    const next = caloriesAt(grams + 1);
+    if (!isPositiveInt(next) || next > targetKcal) break;
+    grams += 1;
+  }
+  return grams;
 }
 
 // ponytail: same localStorage pocket as the meal distribution. Survives a closed phone.
@@ -613,20 +667,16 @@ export function saveFoodWithComponents({ id, name, calories, category, serving =
         const allComps = store.getAll();
         allComps.onsuccess = () => {
           const existing = allComps.result;
-          const parents = compositeFoodIds(existing);
-          if (id && existing.some((row) => row.componentFoodId === id)) {
-            fail(new Error("That food is used inside another meal."));
-            return;
+          const graph = [];
+          for (const row of existing) {
+            if (id && row.foodId === id) continue;
+            graph.push(row);
           }
-          for (const line of lines) {
-            if (id && line.componentFoodId === id) {
-              fail(new Error("A meal cannot include itself."));
-              return;
-            }
-            if (parents.has(line.componentFoodId)) {
-              fail(new Error("A meal cannot include another meal."));
-              return;
-            }
+          const parentId = id || "\0new";
+          for (const line of lines) graph.push({ foodId: parentId, componentFoodId: line.componentFoodId });
+          if (mealComponentCycle(graph)) {
+            fail(new Error("A meal cannot include itself."));
+            return;
           }
           const foodIds = new Set(lines.map((line) => line.componentFoodId));
           if (id) foodIds.add(id);
@@ -1425,18 +1475,17 @@ export function validateImport(data) {
   requireUnique(weightGoals, (goal) => goal.pounds, "weight goal pounds");
   requireUnique(foodComponents, (row) => row.id, "meal component");
   const foodIds = new Set(foods.map((food) => food.id));
-  const parents = compositeFoodIds(foodComponents);
   const counts = new Map();
   for (const row of foodComponents) {
     if (!foodIds.has(row.foodId) || !foodIds.has(row.componentFoodId)) {
       fail("A meal component points at a missing food.");
     }
     if (row.foodId === row.componentFoodId) fail("A meal cannot include itself.");
-    if (parents.has(row.componentFoodId)) fail("A meal cannot include another meal.");
     const n = (counts.get(row.foodId) || 0) + 1;
     if (n > MEAL_LINES_MAX) fail(`A meal can include ${MEAL_LINES_MAX} foods.`);
     counts.set(row.foodId, n);
   }
+  if (mealComponentCycle(foodComponents)) fail("A meal cannot include itself.");
   const result = { foods, foodComponents, entries, targets, weights, weightGoals };
   if (categories) result.categories = categories;
   if (Object.hasOwn(data, "distribution")) {
@@ -1649,6 +1698,22 @@ function selfCheckImport() {
       }),
     "missing food",
   );
+  const nested = validateImport({
+    schemaVersion: 3,
+    foods: [
+      { id: "outer", name: "Outer", calories: 1, createdAt: 1, updatedAt: 1 },
+      { id: "inner", name: "Inner", calories: 1, createdAt: 1, updatedAt: 1 },
+      { id: "rice", name: "Rice", calories: 1, createdAt: 1, updatedAt: 1 },
+    ],
+    foodComponents: [
+      { id: "c1", foodId: "outer", componentFoodId: "inner", grams: 10, sort: 0 },
+      { id: "c2", foodId: "inner", componentFoodId: "rice", grams: 10, sort: 0 },
+    ],
+    entries: [],
+    targets: [],
+    weights: [],
+  });
+  assertImport(nested.foodComponents.length === 2, "a meal may include another meal");
   assertImportFails(
     () =>
       validateImport({
@@ -1656,17 +1721,16 @@ function selfCheckImport() {
         foods: [
           { id: "outer", name: "Outer", calories: 1, createdAt: 1, updatedAt: 1 },
           { id: "inner", name: "Inner", calories: 1, createdAt: 1, updatedAt: 1 },
-          { id: "rice", name: "Rice", calories: 1, createdAt: 1, updatedAt: 1 },
         ],
         foodComponents: [
           { id: "c1", foodId: "outer", componentFoodId: "inner", grams: 10, sort: 0 },
-          { id: "c2", foodId: "inner", componentFoodId: "rice", grams: 10, sort: 0 },
+          { id: "c2", foodId: "inner", componentFoodId: "outer", grams: 10, sort: 0 },
         ],
         entries: [],
         targets: [],
         weights: [],
       }),
-    "another meal",
+    "include itself",
   );
   assertImport(parsePounds("180.5") === 180.5, "parse one decimal");
   assertImport(parsePounds("180") === 180, "parse whole pounds");
@@ -1837,6 +1901,11 @@ function selfCheckServing() {
   assertImport(scaleByGrams(200, "1 cup", 150).error === "This serving is not in grams.", "cup refused");
   assertImport(scaleByGrams(1, "100 g", 1).error === "That portion is too small to log.", "rounds to zero");
   assertImport(scaleByGrams(150, "40 g", 5001).error === "Enter a weight from 1 to 5000 g.", "gram cap");
+  assertImport(gramsForKcal(400, "250 g", 200) === 125, "grams for half the kcal");
+  assertImport(scaleByGrams(400, "250 g", gramsForKcal(400, "250 g", 200)).calories === 200, "fitted grams hit the kcal");
+  assertImport(gramsForKcal(100, "3 g", 50) === 1, "grams round down to the last fit");
+  assertImport(gramsForKcal(100, "40 g", 1) === null, "one gram already over");
+  assertImport(gramsForKcal(100, "1 cup", 50) === null, "grams for kcal needs grams");
   const draft = normalizeMealDraft({
     name: "x".repeat(200),
     nameEdited: true,

@@ -39,6 +39,7 @@ import {
   MEAL_NAME_MAX,
   getAllFoodComponents,
   getComponentsByFoodId,
+  gramsForKcal,
   gramsInServing,
   scaleByGrams,
   getAllFoods,
@@ -128,6 +129,7 @@ let settingsSeries = [];
 let servingFood = null;
 let mealDraft = null;
 let mealSession = null;
+let mealWindowLeft = null;
 let mealLibraryKey = "";
 let mealLibrarySaving = false;
 let compositeIds = new Set();
@@ -1935,12 +1937,22 @@ function syncMealName() {
 function portionOf(line) {
   const food = mealFood(line.foodId);
   if (!food) return { error: "This food is no longer in the library." };
-  if (isComposite(food)) return { error: "A meal cannot include another meal." };
   if (gramsInServing(servingText(food)) == null) return { error: "This serving is not in grams." };
   if (line.grams === "") return { pending: true };
   const grams = parsePositiveInt(line.grams);
   if (grams == null) return { error: `Enter a weight from 1 to ${GRAM_MAX} g.` };
   return scaleByGrams(food.calories, servingText(food), grams);
+}
+
+function draftKcal(meal) {
+  let calories = 0;
+  for (const line of meal.lines) {
+    const portion = portionOf(line);
+    if (portion.calories == null) continue;
+    if (!Number.isSafeInteger(calories + portion.calories)) break;
+    calories += portion.calories;
+  }
+  return calories;
 }
 
 function persistMeal() {
@@ -2083,7 +2095,7 @@ function renderMealSearch() {
     $("meal-results-empty").hidden = true;
     return;
   }
-  const matches = filteredFoods(query).filter((food) => !isComposite(food));
+  const matches = filteredFoods(query);
   const nodes = matches.map((food) => foodRow(food, addMealLine, `Add ${food.name}`));
   const emptyText = foods.length === 0 ? "No foods yet. Add them in Library." : "No matching foods.";
   setList("meal-results", "meal-results-empty", nodes, emptyText);
@@ -2098,16 +2110,21 @@ function defaultMealGrams(food) {
 }
 
 function addMealLine(food) {
-  if (isComposite(food)) {
-    setError("meal-error", "A meal cannot include another meal.");
-    return;
-  }
   const meal = currentMeal();
   if (meal.lines.length >= MEAL_LINES_MAX) {
     setError("meal-error", `A meal can include ${MEAL_LINES_MAX} foods.`);
     return;
   }
-  meal.lines.push({ foodId: food.id, grams: defaultMealGrams(food) });
+  let grams = defaultMealGrams(food);
+  if (mealSession?.mode !== "edit" && mealWindowLeft != null) {
+    const budget = mealWindowLeft - draftKcal(meal);
+    const full = portionOf({ foodId: food.id, grams });
+    if (full.calories != null && budget > 0 && full.calories > budget) {
+      const fitted = gramsForKcal(food.calories, servingText(food), budget);
+      if (fitted != null) grams = String(fitted);
+    }
+  }
+  meal.lines.push({ foodId: food.id, grams });
   syncMealName();
   $("meal-search").value = "";
   setError("meal-error", "");
@@ -2151,8 +2168,23 @@ function resetMealForm() {
   clearMealSaved();
 }
 
+async function loadMealWindowLeft() {
+  mealWindowLeft = null;
+  try {
+    const dateKey = todayKey();
+    const [entries, targets] = await Promise.all([getEntriesByDate(dateKey), getTargets()]);
+    const consumed = entries.reduce((sum, entry) => sum + entry.calories, 0);
+    const target = targetFor(dateKey, targets);
+    if (target == null) return;
+    const remainders = mealRemainders(consumed, target, loadDistribution(), currentMinutes());
+    mealWindowLeft = remainders ? remainders.left : null;
+  } catch (error) {
+    console.error(error);
+  }
+}
+
 async function renderMeal() {
-  await loadFoods();
+  await Promise.all([loadFoods(), loadMealWindowLeft()]);
   const meal = currentMeal();
   syncMealName();
   paintMealChrome();
