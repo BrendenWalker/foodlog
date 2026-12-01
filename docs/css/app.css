@@ -338,9 +338,33 @@ select {
 #target-form input:not([type="radio"]),
 #target-form select,
 #distribution-form input,
-#category-form input,
+#category-form input:not([type="checkbox"]),
 #category-move select {
   width: 100%;
+}
+
+#category-form .choice {
+  width: fit-content;
+  max-width: 100%;
+  min-height: 0;
+  margin-top: 12px;
+  justify-content: flex-start;
+  white-space: nowrap;
+  padding: 6px 10px;
+}
+
+#category-form input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  min-width: 0;
+  min-height: 0;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  accent-color: var(--accent);
 }
 
 fieldset {

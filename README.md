@@ -13,6 +13,20 @@ A small calorie tracker you can install on an iPhone. It works offline and keeps
 
 After that first open, tracking works without a network connection.
 
+## Features
+
+- **Today** — Daily progress vs target, remaining calories by meal window, quick add, recently used foods, and today’s entries with undo.
+- **Add from Library** — Search and filter the library to log a food or meal; serving size can be scaled unless the category is fixed-amount.
+- **Library** — Save foods with name, serving, calories, and category; search and filter by category; edit or delete items.
+- **Meals** — Build a meal from gram-weighted foods, keep a draft on the phone, log it to today, or save it to the library for reuse.
+- **Categories** — Organize foods; mark a category Fixed amount so those foods always log at their saved size.
+- **Calorie target** — Manual daily target, or calculated from profile, activity, and desired weekly loss (Mifflin–St Jeor), with optional trend-based stepping.
+- **Meal distribution** — Split the day into breakfast, lunch, and dinner percentages and start times for pacing on Today.
+- **Weight** — Log weigh-ins, see 7- and 30-day rates and a trend chart, and track target-weight goals.
+- **Import / Export** — Download or restore a JSON backup of foods, meals, entries, targets, weights, goals, categories, and distribution.
+- **Offline PWA** — Installable shell that works without a network after the first load; data stays on the device.
+- **Sync Settings** — Optional link to a small sync server so phone and desktop stay aligned, including an offline change queue.
+
 ## On this phone
 
 Foods, meals, and the daily calorie target stay in this browser. Use **Settings → Export Data** to save a backup, and **Import Data** to restore one.

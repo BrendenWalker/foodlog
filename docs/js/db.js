@@ -25,12 +25,19 @@ export const DEFAULT_CATEGORIES = Object.freeze([
   Object.freeze({ id: "dinner", label: "Dinner", fixed: false }),
 ]);
 
+function compareCategories(a, b) {
+  const fixedA = a.fixed === true ? 1 : 0;
+  const fixedB = b.fixed === true ? 1 : 0;
+  if (fixedA !== fixedB) return fixedA - fixedB;
+  return a.label.localeCompare(b.label, undefined, { sensitivity: "base" });
+}
+
 export function defaultCategories() {
   return DEFAULT_CATEGORIES.map((category) => ({
     id: category.id,
     label: category.label,
     fixed: category.fixed === true,
-  }));
+  })).sort(compareCategories);
 }
 
 export function normalizeCategories(raw) {
@@ -52,6 +59,7 @@ export function normalizeCategories(raw) {
     labels.add(labelKey);
     categories.push({ id, label, fixed: item.fixed === true });
   }
+  categories.sort(compareCategories);
   return categories;
 }
 
@@ -2039,7 +2047,10 @@ function selfCheckPace() {
 
 function selfCheckCategories() {
   const defaults = defaultCategories();
-  assertImport(defaults.map((category) => category.id).join(",") === "drink,snack,breakfast,lunch,dinner", "default categories");
+  assertImport(
+    defaults.map((category) => category.id).join(",") === "breakfast,dinner,drink,lunch,snack",
+    "default categories",
+  );
   assertImport(normalizeCategories(defaults).length === 5, "defaults normalize");
   assertImport(normalizeCategories([]) === null, "empty categories");
   assertImport(normalizeCategories([{ id: "a", label: "  " }]) === null, "blank category");
@@ -2059,6 +2070,16 @@ function selfCheckCategories() {
   assertImport(normalizeCategories([{ id: "a", label: "A", fixed: true }])[0].fixed === true, "fixed true survives");
   assertImport(normalizeCategories([{ id: "a", label: "A" }])[0].fixed === false, "missing fixed becomes false");
   assertImport(normalizeCategories([{ id: "a", label: "A", fixed: "true" }])[0].fixed === false, "non-boolean fixed becomes false");
+  const sorted = normalizeCategories([
+    { id: "z", label: "Zebra", fixed: false },
+    { id: "f", label: "Apple", fixed: true },
+    { id: "a", label: "Mango", fixed: false },
+    { id: "b", label: "Banana", fixed: true },
+  ]);
+  assertImport(
+    sorted.map((category) => category.id).join(",") === "a,z,f,b",
+    "categories sort adjustable then fixed by name",
+  );
 
   const foods = [
     { id: "1", category: "snack", name: "A" },

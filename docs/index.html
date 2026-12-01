@@ -200,11 +200,11 @@
       <section id="view-settings" data-view="settings" hidden>
         <ul class="rows">
           <li><button type="button" class="row" data-open="calories">Calories</button></li>
-          <li><button type="button" class="row" data-open="goals">Goals</button></li>
           <li><button type="button" class="row" data-open="distribution">Distribution</button></li>
+          <li><button type="button" class="row" data-open="goals">Goals</button></li>
           <li><button type="button" class="row" data-open="categories">Categories</button></li>
-          <li><button type="button" class="row" data-open="sync">Sync</button></li>
           <li><button type="button" class="row" data-open="import">Import/Export</button></li>
+          <li><button type="button" class="row" data-open="sync">Sync Settings</button></li>
         </ul>
       </section>
 
@@ -351,7 +351,7 @@
           <input id="category-name" autocomplete="off" enterkeyhint="done" />
           <p id="category-name-error" class="error" hidden></p>
           <label class="choice"><input type="checkbox" id="category-fixed" /> Fixed amount</label>
-          <p class="hint">Foods in this category are logged at their saved size. Weight and calories can't be changed when adding them to a meal or today.</p>
+          <p class="hint">Fixed Amount foods are logged at their saved size. Weight and calories can't be changed when adding them to a meal or today.</p>
           <button type="submit" id="category-save" class="wide">Add</button>
           <button type="button" id="category-cancel" class="wide secondary" hidden>Cancel</button>
         </form>

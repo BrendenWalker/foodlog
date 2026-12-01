@@ -94,7 +94,7 @@ const TITLES = {
   calories: "Calories",
   goals: "Goals",
   distribution: "Distribution",
-  sync: "Sync",
+  sync: "Sync Settings",
   import: "Import/Export",
 };
 
@@ -378,7 +378,7 @@ function assertCategoryOrder() {
   )
     .map((group) => group.id)
     .join(",");
-  if (ids !== "drink,dinner,uncategorized") throw new Error("category grouping");
+  if (ids !== "dinner,drink,uncategorized") throw new Error("category grouping");
 }
 
 function assertSelectFilter() {
