@@ -18,15 +18,19 @@ const CATEGORY_ID_MAX = 80;
 const CATEGORIES_KEY = "foodlog.categories";
 
 export const DEFAULT_CATEGORIES = Object.freeze([
-  Object.freeze({ id: "drink", label: "Drink" }),
-  Object.freeze({ id: "snack", label: "Snack" }),
-  Object.freeze({ id: "breakfast", label: "Breakfast" }),
-  Object.freeze({ id: "lunch", label: "Lunch" }),
-  Object.freeze({ id: "dinner", label: "Dinner" }),
+  Object.freeze({ id: "drink", label: "Drink", fixed: false }),
+  Object.freeze({ id: "snack", label: "Snack", fixed: false }),
+  Object.freeze({ id: "breakfast", label: "Breakfast", fixed: false }),
+  Object.freeze({ id: "lunch", label: "Lunch", fixed: false }),
+  Object.freeze({ id: "dinner", label: "Dinner", fixed: false }),
 ]);
 
 export function defaultCategories() {
-  return DEFAULT_CATEGORIES.map((category) => ({ id: category.id, label: category.label }));
+  return DEFAULT_CATEGORIES.map((category) => ({
+    id: category.id,
+    label: category.label,
+    fixed: category.fixed === true,
+  }));
 }
 
 export function normalizeCategories(raw) {
@@ -46,7 +50,7 @@ export function normalizeCategories(raw) {
     if (ids.has(id) || labels.has(labelKey)) return null;
     ids.add(id);
     labels.add(labelKey);
-    categories.push({ id, label });
+    categories.push({ id, label, fixed: item.fixed === true });
   }
   return categories;
 }
@@ -2051,6 +2055,10 @@ function selfCheckCategories() {
   assertImport(normalizeCategories([{ id: "a", label: "x".repeat(CATEGORY_NAME_MAX + 1) }]) === null, "category name cap");
   const trimmed = normalizeCategories([{ id: " dessert ", label: " Dessert " }]);
   assertImport(trimmed[0].id === "dessert" && trimmed[0].label === "Dessert", "category trim");
+  assertImport(defaults.every((category) => category.fixed === false), "defaults not fixed");
+  assertImport(normalizeCategories([{ id: "a", label: "A", fixed: true }])[0].fixed === true, "fixed true survives");
+  assertImport(normalizeCategories([{ id: "a", label: "A" }])[0].fixed === false, "missing fixed becomes false");
+  assertImport(normalizeCategories([{ id: "a", label: "A", fixed: "true" }])[0].fixed === false, "non-boolean fixed becomes false");
 
   const foods = [
     { id: "1", category: "snack", name: "A" },

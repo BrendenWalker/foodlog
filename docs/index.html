@@ -119,6 +119,9 @@
       <section id="view-library" data-view="library" hidden>
         <input id="library-search" class="search" type="search" placeholder="Search foods" enterkeyhint="search" aria-label="Search foods" />
         <button type="button" id="add-food" class="wide">+ Add Food</button>
+        <select id="library-category" aria-label="Category">
+          <option value="">- All -</option>
+        </select>
         <div id="library-list"></div>
         <p id="library-empty" class="empty" hidden>No foods yet.</p>
       </section>
@@ -347,6 +350,8 @@
           <label for="category-name">Name</label>
           <input id="category-name" autocomplete="off" enterkeyhint="done" />
           <p id="category-name-error" class="error" hidden></p>
+          <label class="choice"><input type="checkbox" id="category-fixed" /> Fixed amount</label>
+          <p class="hint">Foods in this category are logged at their saved size. Weight and calories can't be changed when adding them to a meal or today.</p>
           <button type="submit" id="category-save" class="wide">Add</button>
           <button type="button" id="category-cancel" class="wide secondary" hidden>Cancel</button>
         </form>

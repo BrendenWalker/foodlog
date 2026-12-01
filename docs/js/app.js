@@ -522,12 +522,20 @@ async function onSaveGoal(event) {
 }
 
 function renderLibraryList() {
-  const matches = filteredFoods($("library-search").value);
-  const nodes = groupFoods(matches).flatMap((group) => {
+  const category = $("library-category").value;
+  const matches = filteredFoods($("library-search").value, category);
+  let nodes;
+  if (category) {
     const list = el("ul", "rows");
-    list.append(...group.foods.map((food) => foodRow(food, openLibraryItem, `Edit ${food.name}`)));
-    return [el("h2", "", group.label), list];
-  });
+    list.append(...matches.map((food) => foodRow(food, openLibraryItem, `Edit ${food.name}`)));
+    nodes = [list];
+  } else {
+    nodes = groupFoods(matches).flatMap((group) => {
+      const list = el("ul", "rows");
+      list.append(...group.foods.map((food) => foodRow(food, openLibraryItem, `Edit ${food.name}`)));
+      return [el("h2", "", group.label), list];
+    });
+  }
   const emptyText = foods.length === 0 ? "No foods yet." : "No matching foods.";
   setList("library-list", "library-empty", nodes, emptyText);
 }
@@ -1285,6 +1293,20 @@ function paintServePreview() {
   preview.textContent = scaled.calories == null ? "" : `${formatNum(scaled.calories)} kcal`;
 }
 
+async function libraryFoodForAdd(row) {
+  if (!row || typeof row.id !== "string") return row;
+  let match = foods.find((food) => food.id === row.id);
+  if (match) return match;
+  try {
+    await loadFoods();
+  } catch (error) {
+    console.error(error);
+    return row;
+  }
+  match = foods.find((food) => food.id === row.id);
+  return match || row;
+}
+
 async function beginLibraryAdd(food) {
   let components;
   try {
@@ -1309,17 +1331,18 @@ async function beginLibraryAdd(food) {
     });
     return;
   }
-  if (!servingText(food)) {
-    onAdd(food);
+  const libraryFood = await libraryFoodForAdd(food);
+  if (!servingText(libraryFood) || categoryFixed(libraryFood.category)) {
+    onAdd(libraryFood);
     return;
   }
-  servingFood = food;
+  servingFood = libraryFood;
   PARENT.serve = view === "select" ? "select" : "today";
   const input = $("serve-amount");
-  input.value = servingText(food);
+  input.value = servingText(libraryFood);
   setError("serve-error", "");
   paintServePreview();
-  show("serve", food.name);
+  show("serve", libraryFood.name);
   input.focus();
   input.select();
 }
@@ -1632,28 +1655,35 @@ function onBack() {
 function fillCategorySelect() {
   const select = $("food-category");
   const filter = $("select-category");
+  const library = $("library-category");
   const meal = $("meal-category");
   const selectedFood = select.value;
   const selectedFilter = filter.value;
+  const selectedLibrary = library.value;
   const selectedMeal = meal.value;
   const foodBlank = el("option", "", "");
   foodBlank.value = "";
   const filterAll = el("option", "", "- All -");
   filterAll.value = "";
+  const libraryAll = el("option", "", "- All -");
+  libraryAll.value = "";
   const mealBlank = el("option", "", "");
   mealBlank.value = "";
   select.replaceChildren(foodBlank);
   filter.replaceChildren(filterAll);
+  library.replaceChildren(libraryAll);
   meal.replaceChildren(mealBlank);
   for (const category of categories) {
     const option = el("option", "", category.label);
     option.value = category.id;
     select.append(option);
     filter.append(option.cloneNode(true));
+    library.append(option.cloneNode(true));
     meal.append(option.cloneNode(true));
   }
   select.value = categories.some((category) => category.id === selectedFood) ? selectedFood : "";
   filter.value = categories.some((category) => category.id === selectedFilter) ? selectedFilter : "";
+  library.value = categories.some((category) => category.id === selectedLibrary) ? selectedLibrary : "";
   const mealValue = categories.some((category) => category.id === selectedMeal) ? selectedMeal : "";
   meal.value = mealValue;
   const activeMeal = mealSession ? mealSession.draft : mealDraft;
@@ -1662,6 +1692,10 @@ function fillCategorySelect() {
     clearMealSaved();
     persistMeal();
   }
+}
+
+function categoryFixed(id) {
+  return categories.some((category) => category.id === id && category.fixed === true);
 }
 
 function categoryLabelError(label, ignoreId) {
@@ -1678,6 +1712,7 @@ function categoryLabelError(label, ignoreId) {
 function resetCategoryForm() {
   editingCategoryId = null;
   $("category-name").value = "";
+  $("category-fixed").checked = false;
   $("category-save").textContent = "Add";
   $("category-cancel").hidden = true;
   setError("category-name-error", "");
@@ -1692,13 +1727,12 @@ function hideCategoryMove() {
 function renderCategoryList() {
   const nodes = categories.map((category) => {
     const count = foods.filter((food) => food.category === category.id).length;
+    const countLabel = count === 1 ? "1 food" : `${count} foods`;
+    const meta = category.fixed === true ? `Fixed amount · ${countLabel}` : countLabel;
     const li = el("li", "row");
     const main = el("button", "row-main category-edit");
     main.type = "button";
-    main.append(
-      el("div", "row-name", category.label),
-      el("div", "row-meta", count === 1 ? "1 food" : `${count} foods`),
-    );
+    main.append(el("div", "row-name", category.label), el("div", "row-meta", meta));
     main.addEventListener("click", () => beginCategoryEdit(category));
     const remove = el("button", "remove-btn", "Delete");
     remove.type = "button";
@@ -1722,6 +1756,7 @@ function beginCategoryEdit(category) {
   hideCategoryMove();
   editingCategoryId = category.id;
   $("category-name").value = category.label;
+  $("category-fixed").checked = category.fixed === true;
   $("category-save").textContent = "Save";
   $("category-cancel").hidden = false;
   setError("category-name-error", "");
@@ -1783,9 +1818,12 @@ function onSaveCategory(event) {
   const message = categoryLabelError(label, editingCategoryId);
   setError("category-name-error", message);
   if (message) return;
+  const fixed = $("category-fixed").checked === true;
   const next = editingCategoryId
-    ? categories.map((category) => (category.id === editingCategoryId ? { id: category.id, label } : category))
-    : [...categories, { id: crypto.randomUUID(), label }];
+    ? categories.map((category) =>
+        category.id === editingCategoryId ? { id: category.id, label, fixed } : category,
+      )
+    : [...categories, { id: crypto.randomUUID(), label, fixed }];
   try {
     categories = saveCategories(next);
   } catch (error) {
@@ -1893,11 +1931,14 @@ function paintMealChrome() {
   $("meal-add").textContent = logging ? "Add" : editing ? "Save" : "Add to today";
   const hint = $("meal-hint");
   if (hint) {
-    hint.textContent = logging
-      ? "Change weights, then add the total to today."
-      : editing
-        ? "Saving updates this meal in the library."
-        : "Stays on this phone until you add it to today.";
+    hint.textContent =
+      logging && categoryFixed(currentMeal().category)
+        ? "Amounts are fixed. Add the total to today."
+        : logging
+          ? "Change weights, then add the total to today."
+          : editing
+            ? "Saving updates this meal in the library."
+            : "Stays on this phone until you add it to today.";
   }
 }
 
@@ -2034,12 +2075,19 @@ function mealComponentPayload() {
   return { ...meal, components };
 }
 
+function mealLineGramsLocked(line) {
+  const food = mealFood(line.foodId);
+  if (food && categoryFixed(food.category)) return true;
+  return mealSession?.mode === "log" && categoryFixed(currentMeal().category);
+}
+
 function renderMealLines() {
   const meal = currentMeal();
   const nodes = meal.lines.map((line, index) => {
     const food = mealFood(line.foodId);
     const name = food ? food.name : "Removed food";
     const portion = portionOf(line);
+    const locked = mealLineGramsLocked(line);
     const li = el("li", "meal-line");
     const head = el("div", "meal-line-head");
     const kcal = el("span", "meal-kcal", portion.calories == null ? "" : `${formatNum(portion.calories)} kcal`);
@@ -2053,24 +2101,27 @@ function renderMealLines() {
     input.className = "meal-grams";
     input.setAttribute("aria-label", `${name} grams`);
     input.value = line.grams;
+    input.readOnly = locked;
     const remove = el("button", "remove-btn", "Remove");
     remove.type = "button";
     remove.setAttribute("aria-label", `Remove ${name}`);
     const err = el("p", "error", portion.error || "");
     err.hidden = !portion.error;
-    input.addEventListener("input", () => {
-      const digits = input.value.replace(/\D/g, "").slice(0, input.maxLength);
-      if (input.value !== digits) input.value = digits;
-      currentMeal().lines[index].grams = digits;
-      setError("meal-error", "");
-      clearMealSaved();
-      persistMeal();
-      const next = portionOf(currentMeal().lines[index]);
-      kcal.textContent = next.calories == null ? "" : `${formatNum(next.calories)} kcal`;
-      err.hidden = !next.error;
-      err.textContent = next.error || "";
-      paintMealTotal();
-    });
+    if (!locked) {
+      input.addEventListener("input", () => {
+        const digits = input.value.replace(/\D/g, "").slice(0, input.maxLength);
+        if (input.value !== digits) input.value = digits;
+        currentMeal().lines[index].grams = digits;
+        setError("meal-error", "");
+        clearMealSaved();
+        persistMeal();
+        const next = portionOf(currentMeal().lines[index]);
+        kcal.textContent = next.calories == null ? "" : `${formatNum(next.calories)} kcal`;
+        err.hidden = !next.error;
+        err.textContent = next.error || "";
+        paintMealTotal();
+      });
+    }
     remove.addEventListener("click", () => {
       currentMeal().lines.splice(index, 1);
       syncMealName();
@@ -2116,7 +2167,9 @@ function addMealLine(food) {
     return;
   }
   let grams = defaultMealGrams(food);
-  if (mealSession?.mode !== "edit" && mealWindowLeft != null) {
+  const lockFullPortion =
+    categoryFixed(food.category) || (mealSession?.mode === "log" && categoryFixed(meal.category));
+  if (!lockFullPortion && mealSession?.mode !== "edit" && mealWindowLeft != null) {
     const budget = mealWindowLeft - draftKcal(meal);
     const full = portionOf({ foodId: food.id, grams });
     if (full.calories != null && budget > 0 && full.calories > budget) {
@@ -2134,7 +2187,7 @@ function addMealLine(food) {
   renderMealLines();
   paintMealTotal();
   const input = $("meal-lines").querySelector("li:last-child input");
-  if (input) {
+  if (input && !input.readOnly) {
     input.focus();
     input.select();
   }
@@ -2383,6 +2436,7 @@ function bind() {
   $("import-btn").addEventListener("click", () => $("import-file").click());
   $("import-file").addEventListener("change", onImportFile);
   $("library-search").addEventListener("input", renderLibraryList);
+  $("library-category").addEventListener("change", renderLibraryList);
   $("select-search").addEventListener("input", onSelectSearch);
   $("select-category").addEventListener("change", renderSelectList);
   $("meal-form").addEventListener("submit", (event) => event.preventDefault());

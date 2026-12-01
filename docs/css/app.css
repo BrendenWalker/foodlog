@@ -308,10 +308,15 @@ label {
   font-weight: 650;
 }
 
-#select-category {
+#select-category,
+#library-category {
   display: block;
   width: 100%;
   margin: 0 0 8px;
+}
+
+#library-category {
+  margin-top: 12px;
 }
 
 .search,
