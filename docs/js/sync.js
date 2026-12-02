@@ -4,6 +4,7 @@ import {
   addOutbox,
   clearOutbox,
   exportAll,
+  getAllActiveEnergy,
   getAllEntries,
   getAllFoodComponents,
   getAllFoods,
@@ -224,6 +225,7 @@ async function localTableDocs(table) {
   if (table === "targets") return getTargets();
   if (table === "weights") return getAllWeights();
   if (table === "weightGoals") return getAllWeightGoals();
+  if (table === "activeEnergy") return getAllActiveEnergy();
   return [];
 }
 
@@ -236,6 +238,7 @@ function rowIdFor(table, doc) {
   if (table === "distribution") return "distribution";
   if (table === "targets") return doc.effectiveDate;
   if (table === "weights") return doc.dateKey;
+  if (table === "activeEnergy") return doc.dateKey;
   return doc.id;
 }
 
@@ -263,6 +266,7 @@ export async function downloadServerToLocal() {
     targets: dump.targets || [],
     weights: dump.weights || [],
     weightGoals: dump.weightGoals || [],
+    activeEnergy: dump.activeEnergy || [],
   };
   if (Array.isArray(dump.categories) && dump.categories.length) payload.categories = dump.categories;
   if (Array.isArray(dump.distribution) && dump.distribution[0]) payload.distribution = dump.distribution[0];

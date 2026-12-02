@@ -16,6 +16,7 @@ After that first open, tracking works without a network connection.
 ## Features
 
 - **Today** — Daily progress vs target, remaining calories by meal window, quick add, recently used foods, and today’s entries with undo.
+- **Active energy** — Optional Apple Health Active Energy for today; the food budget becomes sedentary base plus that number (manual field or Shortcut URL).
 - **Add from Library** — Search and filter the library to log a food or meal; serving size can be scaled unless the category is fixed-amount.
 - **Library** — Save foods with name, serving, calories, and category; search and filter by category; edit or delete items.
 - **Meals** — Build a meal from gram-weighted foods, keep a draft on the phone, log it to today, or save it to the library for reuse.
@@ -23,9 +24,29 @@ After that first open, tracking works without a network connection.
 - **Calorie target** — Manual daily target, or calculated from profile, activity, and desired weekly loss (Mifflin–St Jeor), with optional trend-based stepping.
 - **Meal distribution** — Split the day into breakfast, lunch, and dinner percentages and start times for pacing on Today.
 - **Weight** — Log weigh-ins, see 7- and 30-day rates and a trend chart, and track target-weight goals.
-- **Import / Export** — Download or restore a JSON backup of foods, meals, entries, targets, weights, goals, categories, and distribution.
+- **Import / Export** — Download or restore a JSON backup of foods, meals, entries, targets, weights, goals, active energy, categories, and distribution.
 - **Offline PWA** — Installable shell that works without a network after the first load; data stays on the device.
 - **Sync Settings** — Optional link to a small sync server so phone and desktop stay aligned, including an offline change queue.
+
+## Active energy from Apple Health
+
+A PWA cannot read HealthKit directly. You can still raise today’s budget with Active Energy:
+
+`budget = sedentary base + Active Energy so far`
+
+- **Manual:** On Today, enter the Active Energy kcal from the Health app and Save. Clear the field and Save to remove it.
+- **Shortcut (replace, not stack):** Each run should send Health’s **cumulative** total for today. The app overwrites that day’s value, so running the Shortcut several times is safe.
+
+Example Shortcut:
+
+1. **Find Health Samples** → Active Energy (kcal), from the start of today through now (or Group By Day for today).
+2. **Open URL** → `https://brendenwalker.github.io/foodlog/?activeEnergy=VALUE` (insert the sample Value).
+
+Automations can run that after meals or when a workout ends.
+
+**Safari vs Home Screen:** Home Screen web apps keep **separate** storage from Safari. Shortcuts **Open URL** usually opens Safari, so the burn may land in a different container than the Home Screen icon. Use the in-app Active Energy field in the app you actually track with, or add the site to the Home Screen with “Open as Web App” off if you want the Shortcut URL alone to write into the same data.
+
+When Active Energy is set for a day, calculated targets use the **sedentary** activity factor for that day’s base so you do not double-count lifestyle multipliers on top of Health.
 
 ## On this phone
 

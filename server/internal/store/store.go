@@ -16,6 +16,7 @@ var Tables = []string{
 	"targets",
 	"weights",
 	"weightGoals",
+	"activeEnergy",
 	"categories",
 	"distribution",
 }
@@ -92,11 +93,14 @@ func DocID(table string, doc json.RawMessage) (string, error) {
 		}
 		return row.EffectiveDate, nil
 	}
-	if table == "weights" {
+	if table == "weights" || table == "activeEnergy" {
 		var row struct {
 			DateKey string `json:"dateKey"`
 		}
 		if err := json.Unmarshal(doc, &row); err != nil || strings.TrimSpace(row.DateKey) == "" {
+			if table == "activeEnergy" {
+				return "", fmt.Errorf("active energy is missing dateKey")
+			}
 			return "", fmt.Errorf("weight is missing dateKey")
 		}
 		return row.DateKey, nil

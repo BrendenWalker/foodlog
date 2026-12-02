@@ -1,4 +1,4 @@
-import { dateFromKey, targetFor, targetRecordFor, todayKey } from "./dates.js";
+import { dateFromKey, targetRecordFor, todayKey } from "./dates.js";
 import {
   bindSyncLifecycle,
   downloadServerToLocal,
@@ -22,10 +22,12 @@ import {
   dailyTargetCalories,
   defaultCategories,
   compositeFoodIds,
+  deleteActiveEnergy,
   deleteEntry,
   deleteFood,
   deleteWeight,
   deleteWeightGoal,
+  effectiveDailyTarget,
   ensureDefaultTarget,
   exportAll,
   loadCategories,
@@ -37,6 +39,7 @@ import {
   GRAM_MAX,
   MEAL_LINES_MAX,
   MEAL_NAME_MAX,
+  getActiveEnergy,
   getAllFoodComponents,
   getComponentsByFoodId,
   gramsForKcal,
@@ -53,6 +56,7 @@ import {
   onLocalWrite,
   paceCap,
   paceKcal,
+  parseActiveEnergy,
   parsePounds,
   parsePositiveInt,
   putEntry,
@@ -65,7 +69,9 @@ import {
   saveWeight,
   saveWeightGoal,
   scaleServing,
+  sedentaryBaseCalories,
   servingText,
+  setActiveEnergy,
   profileFromTarget,
   setTarget,
   targetAdjust,
@@ -252,7 +258,7 @@ function paintMarks(distribution, show) {
   placeMark(lunch, lunchAt === breakfastAt ? 0 : lunchAt);
 }
 
-function paintStatus(consumed, target, distribution, minutes) {
+function paintStatus(consumed, target, distribution, minutes, burnInfo = null) {
   const main = $("status-main");
   const sub = $("status-sub");
   const bar = $("status-bar");
@@ -275,14 +281,22 @@ function paintStatus(consumed, target, distribution, minutes) {
   const over = consumed > target;
   const paceOver = !over && percent < 100 && consumed > cap;
   const meal = minutes < distribution.lunchStart ? "breakfast" : "lunch";
+  const burnLine =
+    burnInfo && Number.isInteger(burnInfo.base) && Number.isInteger(burnInfo.burn)
+      ? `${formatNum(burnInfo.base)} + ${formatNum(burnInfo.burn)} active`
+      : null;
   sub.classList.toggle("over", over || paceOver);
   bar.classList.toggle("over", over);
   bar.classList.toggle("pace", paceOver);
   if (over) {
-    sub.textContent = `${formatNum(consumed - target)} kcal over`;
+    const lines = [`${formatNum(consumed - target)} kcal over`];
+    if (burnLine) lines.unshift(burnLine);
+    sub.textContent = lines.join("\n");
     fill.style.width = "100%";
   } else if (paceOver) {
-    sub.textContent = `${formatNum(consumed - cap)} kcal over ${meal}`;
+    const lines = [`${formatNum(consumed - cap)} kcal over ${meal}`];
+    if (burnLine) lines.unshift(burnLine);
+    sub.textContent = lines.join("\n");
     fill.style.width = `${Math.min(100, (consumed / target) * 100)}%`;
   } else {
     const remainders = mealRemainders(consumed, target, distribution, minutes);
@@ -292,6 +306,7 @@ function paintStatus(consumed, target, distribution, minutes) {
           ...remainders.upcoming.map((row) => `${formatNum(row.kcal)} kcal ${row.meal}`),
         ]
       : [`${formatNum(target - consumed)} kcal remaining`];
+    if (burnLine) lines.unshift(burnLine);
     sub.textContent = lines.join("\n");
     fill.style.width = `${Math.min(100, (consumed / target) * 100)}%`;
   }
@@ -300,11 +315,30 @@ function paintStatus(consumed, target, distribution, minutes) {
   bar.setAttribute("aria-valuetext", sub.textContent.replaceAll("\n", "; "));
 }
 
+async function loadTodayBudget() {
+  const dateKey = todayKey();
+  const [targets, burnRow, logs] = await Promise.all([getTargets(), getActiveEnergy(dateKey), getAllWeights()]);
+  const series = trendSeries(logs);
+  const trendLb = series.length ? series[series.length - 1].trend : null;
+  const record = targetRecordFor(dateKey, targets);
+  const target = effectiveDailyTarget(dateKey, targets, burnRow, trendLb);
+  const base = burnRow ? sedentaryBaseCalories(record, trendLb) : null;
+  const burnInfo = burnRow && base != null ? { base, burn: burnRow.kcal } : null;
+  return { dateKey, targets, burnRow, target, burnInfo };
+}
+
+function paintActiveEnergyField(burnRow) {
+  const input = $("active-energy");
+  if (!input || document.activeElement === input) return;
+  input.value = burnRow ? String(burnRow.kcal) : "";
+}
+
 async function refreshStatus() {
   const dateKey = todayKey();
-  const [entries, targets] = await Promise.all([getEntriesByDate(dateKey), getTargets()]);
+  const [entries, budget] = await Promise.all([getEntriesByDate(dateKey), loadTodayBudget()]);
   const consumed = entries.reduce((sum, entry) => sum + entry.calories, 0);
-  paintStatus(consumed, targetFor(dateKey, targets), loadDistribution(), currentMinutes());
+  paintStatus(consumed, budget.target, loadDistribution(), currentMinutes(), budget.burnInfo);
+  paintActiveEnergyField(budget.burnRow);
 }
 
 function kcalLabel(item) {
@@ -428,16 +462,18 @@ function isComposite(food) {
 
 async function renderToday() {
   const dateKey = todayKey();
-  const [entries, recent, targets] = await Promise.all([
+  const [entries, recent, budget] = await Promise.all([
     getEntriesByDate(dateKey),
     getRecentFoods(),
-    getTargets(),
+    loadTodayBudget(),
   ]);
   const consumed = entries.reduce((sum, entry) => sum + entry.calories, 0);
-  paintStatus(consumed, targetFor(dateKey, targets), loadDistribution(), currentMinutes());
+  paintStatus(consumed, budget.target, loadDistribution(), currentMinutes(), budget.burnInfo);
+  paintActiveEnergyField(budget.burnRow);
   setList("recent-list", "recent-empty", recent.map(recentRow), "No recent foods yet.");
   setList("today-entries", "today-empty", entries.map(entryRow), "Nothing logged today.");
   setError("today-error", "");
+  setError("active-energy-error", "");
 }
 
 function paintRate(el, rate, lbPerWeek) {
@@ -2225,15 +2261,55 @@ async function loadMealWindowLeft() {
   mealWindowLeft = null;
   try {
     const dateKey = todayKey();
-    const [entries, targets] = await Promise.all([getEntriesByDate(dateKey), getTargets()]);
+    const [entries, budget] = await Promise.all([getEntriesByDate(dateKey), loadTodayBudget()]);
     const consumed = entries.reduce((sum, entry) => sum + entry.calories, 0);
-    const target = targetFor(dateKey, targets);
-    if (target == null) return;
-    const remainders = mealRemainders(consumed, target, loadDistribution(), currentMinutes());
+    if (budget.target == null) return;
+    const remainders = mealRemainders(consumed, budget.target, loadDistribution(), currentMinutes());
     mealWindowLeft = remainders ? remainders.left : null;
   } catch (error) {
     console.error(error);
   }
+}
+
+function stripActiveEnergyParam() {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("activeEnergy")) return;
+  url.searchParams.delete("activeEnergy");
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  history.replaceState({}, "", next);
+}
+
+async function ingestActiveEnergyFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has("activeEnergy")) return false;
+  const raw = params.get("activeEnergy");
+  stripActiveEnergyParam();
+  const kcal = parseActiveEnergy(raw);
+  if (kcal == null) {
+    setError("today-error", "Active energy must be a whole number from 0 to 20,000.");
+    return false;
+  }
+  await setActiveEnergy(todayKey(), kcal);
+  return true;
+}
+
+async function onSaveActiveEnergy(event) {
+  event.preventDefault();
+  const raw = $("active-energy").value.trim();
+  if (raw === "") {
+    setError("active-energy-error", "");
+    await deleteActiveEnergy(todayKey());
+    await renderToday();
+    return;
+  }
+  const kcal = parseActiveEnergy(raw);
+  if (kcal == null) {
+    setError("active-energy-error", "Enter a whole number from 0 to 20,000, or clear the field.");
+    return;
+  }
+  setError("active-energy-error", "");
+  await setActiveEnergy(todayKey(), kcal);
+  await renderToday();
 }
 
 async function renderMeal() {
@@ -2432,6 +2508,8 @@ function bind() {
   $("weight-tab-progress").addEventListener("click", () => showWeightTab("progress"));
   $("weight-tab-history").addEventListener("click", () => showWeightTab("history"));
   $("goal-form").addEventListener("submit", onSaveGoal);
+  $("active-energy-form").addEventListener("submit", onSaveActiveEnergy);
+  $("active-energy").addEventListener("input", () => setError("active-energy-error", ""));
   $("export-btn").addEventListener("click", onExport);
   $("import-btn").addEventListener("click", () => $("import-file").click());
   $("import-file").addEventListener("change", onImportFile);
@@ -2481,7 +2559,18 @@ async function init() {
   if (syncEnabled()) await syncNow();
   categories = loadCategories();
   show("today");
+  try {
+    await ingestActiveEnergyFromUrl();
+  } catch (error) {
+    console.error(error);
+    setError("today-error", "Could not save active energy from the link.");
+  }
   await renderToday();
+  window.addEventListener("pageshow", () => {
+    ingestActiveEnergyFromUrl()
+      .then((changed) => (changed ? renderToday() : null))
+      .catch((error) => console.error(error));
+  });
   if (navigator.storage && navigator.storage.persist) {
     navigator.storage.persist().catch(() => {});
   }

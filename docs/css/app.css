@@ -515,6 +515,11 @@ legend {
   margin: 8px 0;
 }
 
+.hint code {
+  font-size: 0.9em;
+  word-break: break-all;
+}
+
 .error {
   color: var(--danger);
   margin: 6px 0 0;

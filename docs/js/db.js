@@ -1,8 +1,8 @@
-import { localDateKey, todayKey } from "./dates.js";
+import { localDateKey, targetFor, targetRecordFor, todayKey } from "./dates.js";
 
 const DB_NAME = "foodlog";
-const DB_VERSION = 5;
-export const SCHEMA_VERSION = 4;
+const DB_VERSION = 6;
+export const SCHEMA_VERSION = 5;
 export const SYNC_TABLES = Object.freeze([
   "foods",
   "foodComponents",
@@ -10,9 +10,11 @@ export const SYNC_TABLES = Object.freeze([
   "targets",
   "weights",
   "weightGoals",
+  "activeEnergy",
   "categories",
   "distribution",
 ]);
+export const ACTIVE_ENERGY_MAX = 20000;
 export const CATEGORY_NAME_MAX = 40;
 const CATEGORY_ID_MAX = 80;
 const CATEGORIES_KEY = "foodlog.categories";
@@ -137,6 +139,9 @@ function openDb() {
         if (!db.objectStoreNames.contains("weights")) {
           db.createObjectStore("weights", { keyPath: "dateKey" });
         }
+        if (!db.objectStoreNames.contains("activeEnergy")) {
+          db.createObjectStore("activeEnergy", { keyPath: "dateKey" });
+        }
         if (!db.objectStoreNames.contains("weightGoals")) {
           db.createObjectStore("weightGoals", { keyPath: "id" });
         }
@@ -191,7 +196,11 @@ function readAll(storeName) {
 }
 
 export function replaceStore(storeName, rows) {
-  if (!["foods", "foodComponents", "entries", "targets", "weights", "weightGoals", "outbox"].includes(storeName)) {
+  if (
+    !["foods", "foodComponents", "entries", "targets", "weights", "weightGoals", "activeEnergy", "outbox"].includes(
+      storeName,
+    )
+  ) {
     return Promise.reject(new Error("Unknown store."));
   }
   return openDb().then((db) => {
@@ -907,6 +916,89 @@ export function deleteWeight(dateKey) {
   });
 }
 
+export function getAllActiveEnergy() {
+  return readAll("activeEnergy");
+}
+
+export function getActiveEnergy(dateKey) {
+  if (!isDateKey(dateKey)) return Promise.resolve(null);
+  return openDb().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction("activeEnergy", "readonly");
+        const request = tx.objectStore("activeEnergy").get(dateKey);
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => reject(request.error);
+      }),
+  );
+}
+
+export function parseActiveEnergy(raw) {
+  const text = String(raw ?? "").trim();
+  if (text === "") return null;
+  if (!/^\d+$/.test(text)) return null;
+  const value = Number(text);
+  if (!Number.isSafeInteger(value) || value < 0 || value > ACTIVE_ENERGY_MAX) return null;
+  if (String(value) !== text) return null;
+  return value;
+}
+
+export function normalizeActiveEnergyKcal(value) {
+  if (typeof value !== "number" || !Number.isInteger(value) || !Number.isSafeInteger(value)) return null;
+  if (value < 0 || value > ACTIVE_ENERGY_MAX) return null;
+  return value;
+}
+
+// Replaces the day's Active Energy (Health cumulative total). Never stacks runs.
+export function setActiveEnergy(dateKey, kcal) {
+  const normalized = normalizeActiveEnergyKcal(kcal);
+  if (!isDateKey(dateKey) || normalized == null) {
+    return Promise.reject(new Error("That active energy value is not valid."));
+  }
+  return openDb().then((db) => {
+    const tx = db.transaction("activeEnergy", "readwrite");
+    const record = { dateKey, kcal: normalized, updatedAt: Date.now() };
+    tx.objectStore("activeEnergy").put(record);
+    return finish(tx, record).then((saved) => {
+      notifyLocalWrite({ table: "activeEnergy", op: "put", id: saved.dateKey, doc: saved });
+      return saved;
+    });
+  });
+}
+
+export function deleteActiveEnergy(dateKey) {
+  return openDb().then((db) => {
+    const tx = db.transaction("activeEnergy", "readwrite");
+    tx.objectStore("activeEnergy").delete(dateKey);
+    return finish(tx).then(() => notifyLocalWrite({ table: "activeEnergy", op: "delete", id: dateKey }));
+  });
+}
+
+// Sedentary Mifflin (+ stored trend kcal offset) for calculated targets; manual calories otherwise.
+// trendLb is the current weight trend in pounds; without it, calculated targets fall back to stored calories.
+export function sedentaryBaseCalories(record, trendLb = null) {
+  if (!record || !Number.isInteger(record.calories)) return null;
+  if (targetMode(record) !== "calculated") return record.calories;
+  const profile = profileFromTarget(record);
+  if (!profile) return record.calories;
+  if (trendLb == null || !Number.isFinite(trendLb)) return record.calories;
+  const formula = dailyTargetCalories({ ...profile, activity: "sedentary", weightLb: trendLb });
+  const held = targetAdjust(record) === "off" ? 0 : targetOffset(record).adjustKcal;
+  let calories = formula + held;
+  const floor = calorieFloor(profile.sex);
+  if (calories < floor) calories = floor;
+  return calories;
+}
+
+// When a day has an activeEnergy row, budget is sedentary base + that kcal. Otherwise the normal target.
+export function effectiveDailyTarget(dateKey, targets, activeEnergyRow, trendLb = null) {
+  const burnRow = activeEnergyRow && activeEnergyRow.dateKey === dateKey ? activeEnergyRow : null;
+  if (!burnRow) return targetFor(dateKey, targets);
+  const base = sedentaryBaseCalories(targetRecordFor(dateKey, targets), trendLb);
+  if (base == null) return null;
+  return base + burnRow.kcal;
+}
+
 export function getAllWeightGoals() {
   return readAll("weightGoals").then((rows) =>
     [...rows].sort((a, b) => (a.pounds !== b.pounds ? a.pounds - b.pounds : a.id < b.id ? -1 : 1)),
@@ -1098,7 +1190,7 @@ export async function ensureDefaultTarget(dateKey = todayKey()) {
 export function exportAll() {
   const distribution = loadDistribution();
   const categories = loadCategories();
-  const stores = ["foods", "foodComponents", "entries", "targets", "weights", "weightGoals"];
+  const stores = ["foods", "foodComponents", "entries", "targets", "weights", "weightGoals", "activeEnergy"];
   return openDb().then(
     (db) =>
       new Promise((resolve, reject) => {
@@ -1112,6 +1204,7 @@ export function exportAll() {
           targets: null,
           weights: null,
           weightGoals: null,
+          activeEnergy: null,
           categories,
           distribution,
         };
@@ -1403,6 +1496,16 @@ function copyWeight(raw, index) {
   return { dateKey: raw.dateKey, pounds, updatedAt };
 }
 
+function copyActiveEnergy(raw, index) {
+  if (!raw || typeof raw !== "object") fail(`Active energy ${index} is not an object.`);
+  if (!isDateKey(raw.dateKey)) fail(`Active energy ${index} has an invalid date.`);
+  const kcal = normalizeActiveEnergyKcal(raw.kcal);
+  if (kcal == null) fail(`Active energy ${index} has an invalid calorie value.`);
+  const updatedAt = raw.updatedAt == null ? Date.now() : raw.updatedAt;
+  if (!isTimestamp(updatedAt)) fail(`Active energy ${index} has an invalid timestamp.`);
+  return { dateKey: raw.dateKey, kcal, updatedAt };
+}
+
 function copyWeightGoal(raw, index) {
   if (!raw || typeof raw !== "object") fail(`Weight goal ${index} is not an object.`);
   if (typeof raw.id !== "string" || raw.id.trim() === "") fail(`Weight goal ${index} is missing an id.`);
@@ -1439,7 +1542,8 @@ export function validateImport(data) {
     data.schemaVersion !== 1 &&
     data.schemaVersion !== 2 &&
     data.schemaVersion !== 3 &&
-    data.schemaVersion !== 4
+    data.schemaVersion !== 4 &&
+    data.schemaVersion !== 5
   ) {
     fail("This backup version is not supported.");
   }
@@ -1461,6 +1565,14 @@ export function validateImport(data) {
   } else {
     if (!Array.isArray(data.weightGoals)) fail("The backup is missing weight goals.");
     weightGoals = data.weightGoals.map((raw, index) => copyWeightGoal(raw, index + 1));
+  }
+  let activeEnergy;
+  if (data.schemaVersion === 1 || data.schemaVersion === 2 || data.schemaVersion === 3 || data.schemaVersion === 4) {
+    if (Object.hasOwn(data, "activeEnergy")) fail("This backup version is not supported.");
+    activeEnergy = [];
+  } else {
+    if (!Array.isArray(data.activeEnergy)) fail("The backup is missing active energy.");
+    activeEnergy = data.activeEnergy.map((raw, index) => copyActiveEnergy(raw, index + 1));
   }
   let foodComponents;
   if (data.schemaVersion === 1 || data.schemaVersion === 2) {
@@ -1485,6 +1597,7 @@ export function validateImport(data) {
   requireUnique(weights, (weight) => weight.dateKey, "weigh-in");
   requireUnique(weightGoals, (goal) => goal.id, "weight goal");
   requireUnique(weightGoals, (goal) => goal.pounds, "weight goal pounds");
+  requireUnique(activeEnergy, (row) => row.dateKey, "active energy");
   requireUnique(foodComponents, (row) => row.id, "meal component");
   const foodIds = new Set(foods.map((food) => food.id));
   const counts = new Map();
@@ -1498,7 +1611,7 @@ export function validateImport(data) {
     counts.set(row.foodId, n);
   }
   if (mealComponentCycle(foodComponents)) fail("A meal cannot include itself.");
-  const result = { foods, foodComponents, entries, targets, weights, weightGoals };
+  const result = { foods, foodComponents, entries, targets, weights, weightGoals, activeEnergy };
   if (categories) result.categories = categories;
   if (Object.hasOwn(data, "distribution")) {
     const distribution = normalizeDistribution(data.distribution);
@@ -1510,7 +1623,7 @@ export function validateImport(data) {
 
 export function replaceAll(data) {
   return openDb().then((db) => {
-    const storeNames = ["foods", "foodComponents", "entries", "targets", "weights", "weightGoals"];
+    const storeNames = ["foods", "foodComponents", "entries", "targets", "weights", "weightGoals", "activeEnergy"];
     const tx = db.transaction(storeNames, "readwrite");
     const foods = tx.objectStore("foods");
     const foodComponents = tx.objectStore("foodComponents");
@@ -1518,18 +1631,21 @@ export function replaceAll(data) {
     const targets = tx.objectStore("targets");
     const weights = tx.objectStore("weights");
     const weightGoals = tx.objectStore("weightGoals");
+    const activeEnergy = tx.objectStore("activeEnergy");
     foods.clear();
     foodComponents.clear();
     entries.clear();
     targets.clear();
     weights.clear();
     weightGoals.clear();
+    activeEnergy.clear();
     for (const food of data.foods) foods.put(food);
     for (const row of data.foodComponents || []) foodComponents.put(row);
     for (const entry of data.entries) entries.put(entry);
     for (const target of data.targets) targets.put(target);
     for (const weight of data.weights) weights.put(weight);
     for (const goal of data.weightGoals || []) weightGoals.put(goal);
+    for (const row of data.activeEnergy || []) activeEnergy.put(row);
     return finish(tx).then(() => {
       saveCategories(data.categories || defaultCategories());
       if (data.distribution) saveDistribution(data.distribution);
@@ -1539,6 +1655,7 @@ export function replaceAll(data) {
       notifyLocalWrite({ table: "targets", op: "replaceAll" });
       notifyLocalWrite({ table: "weights", op: "replaceAll" });
       notifyLocalWrite({ table: "weightGoals", op: "replaceAll" });
+      notifyLocalWrite({ table: "activeEnergy", op: "replaceAll" });
     });
   });
 }
@@ -1571,13 +1688,14 @@ function selfCheckImport() {
   assertImportFails(
     () =>
       validateImport({
-        schemaVersion: 5,
+        schemaVersion: 6,
         foods: [],
         entries: [],
         targets: [],
         weights: [],
         foodComponents: [],
         weightGoals: [],
+        activeEnergy: [],
       }),
     "not supported",
   );
@@ -1604,6 +1722,32 @@ function selfCheckImport() {
     weightGoals: [{ id: "g1", pounds: 180, updatedAt: 1 }],
   });
   assertImport(version4.weightGoals[0].pounds === 180, "version 4 weight goal");
+  assertImport(version4.activeEnergy.length === 0, "version 4 has no active energy");
+  assertImportFails(
+    () =>
+      validateImport({
+        schemaVersion: 4,
+        foods: [],
+        entries: [],
+        targets: [],
+        weights: [],
+        foodComponents: [],
+        weightGoals: [],
+        activeEnergy: [],
+      }),
+    "not supported",
+  );
+  const version5 = validateImport({
+    schemaVersion: 5,
+    foods: [],
+    entries: [],
+    targets: [],
+    weights: [],
+    foodComponents: [],
+    weightGoals: [],
+    activeEnergy: [{ dateKey: "2026-03-01", kcal: 350, updatedAt: 1 }],
+  });
+  assertImport(version5.activeEnergy[0].kcal === 350, "version 5 active energy");
   assertImportFails(
     () => validateImport({ schemaVersion: 2, foods: [], entries: [], targets: [] }),
     "missing weigh-ins",
@@ -2257,6 +2401,45 @@ function selfCheckTrendAdjust() {
 
   const clamped = applyTrendAdjust({ formula: 1600, goal: 1, rate: 0.4, adjust: "7", offset: 0, today, floor });
   assertImport(clamped.calories === 1500 && clamped.adjustKcal === -100 && clamped.adjustOn === today && clamped.blocked === false, "floor clamp stores the offset");
+
+  assertImport(parseActiveEnergy("0") === 0, "parse zero active energy");
+  assertImport(parseActiveEnergy("350") === 350, "parse active energy");
+  assertImport(parseActiveEnergy("20000") === 20000, "parse active energy max");
+  assertImport(parseActiveEnergy("20001") === null, "reject active energy over max");
+  assertImport(parseActiveEnergy("-1") === null, "reject negative active energy");
+  assertImport(parseActiveEnergy("01") === null, "reject leading zero active energy");
+
+  const manualTarget = { effectiveDate: "2026-03-01", calories: 2000, mode: "manual" };
+  assertImport(sedentaryBaseCalories(manualTarget) === 2000, "manual base is the stored target");
+  assertImport(effectiveDailyTarget("2026-03-01", [manualTarget], null) === 2000, "no burn keeps the normal target");
+  assertImport(
+    effectiveDailyTarget("2026-03-01", [manualTarget], { dateKey: "2026-03-01", kcal: 350, updatedAt: 1 }) === 2350,
+    "burn adds to the sedentary/manual base",
+  );
+  const activeTarget = {
+    effectiveDate: "2026-03-01",
+    calories: 2500,
+    mode: "calculated",
+    sex: "male",
+    age: 40,
+    heightIn: 72,
+    lbPerWeek: 1,
+    activity: "active",
+  };
+  const sedentaryOnly = dailyTargetCalories({
+    sex: "male",
+    age: 40,
+    heightIn: 72,
+    weightLb: 200,
+    lbPerWeek: 1,
+    activity: "sedentary",
+  });
+  assertImport(sedentaryBaseCalories(activeTarget, 200) === sedentaryOnly, "burn mode forces sedentary factor");
+  assertImport(
+    effectiveDailyTarget("2026-03-01", [activeTarget], { dateKey: "2026-03-01", kcal: 400, updatedAt: 1 }, 200) ===
+      sedentaryOnly + 400,
+    "effective target is sedentary base plus burn",
+  );
 }
 
 selfCheckImport();
