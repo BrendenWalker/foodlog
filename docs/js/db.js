@@ -933,14 +933,17 @@ export function getActiveEnergy(dateKey) {
   );
 }
 
+// Health/Shortcuts often send floats (many decimals). Round to whole kcal.
 export function parseActiveEnergy(raw) {
-  const text = String(raw ?? "").trim();
+  let text = String(raw ?? "").trim();
   if (text === "") return null;
-  if (!/^\d+$/.test(text)) return null;
+  if (/^\d+,\d+$/.test(text)) text = text.replace(",", ".");
+  if (!/^\d+(\.\d+)?$/.test(text)) return null;
   const value = Number(text);
-  if (!Number.isSafeInteger(value) || value < 0 || value > ACTIVE_ENERGY_MAX) return null;
-  if (String(value) !== text) return null;
-  return value;
+  if (!Number.isFinite(value) || value < 0) return null;
+  const rounded = Math.round(value);
+  if (!Number.isSafeInteger(rounded) || rounded > ACTIVE_ENERGY_MAX) return null;
+  return rounded;
 }
 
 export function normalizeActiveEnergyKcal(value) {
@@ -2407,7 +2410,11 @@ function selfCheckTrendAdjust() {
   assertImport(parseActiveEnergy("20000") === 20000, "parse active energy max");
   assertImport(parseActiveEnergy("20001") === null, "reject active energy over max");
   assertImport(parseActiveEnergy("-1") === null, "reject negative active energy");
-  assertImport(parseActiveEnergy("01") === null, "reject leading zero active energy");
+  assertImport(parseActiveEnergy("350.4") === 350, "round float active energy down");
+  assertImport(parseActiveEnergy("350.5") === 351, "round float active energy up");
+  assertImport(parseActiveEnergy("123.4567890123") === 123, "round long Health decimals");
+  assertImport(parseActiveEnergy("350,6") === 351, "accept comma decimal from locale");
+  assertImport(parseActiveEnergy("01") === 1, "leading zero integer from Shortcuts is fine");
 
   const manualTarget = { effectiveDate: "2026-03-01", calories: 2000, mode: "manual" };
   assertImport(sedentaryBaseCalories(manualTarget) === 2000, "manual base is the stored target");

@@ -2286,7 +2286,7 @@ async function ingestActiveEnergyFromUrl() {
   stripActiveEnergyParam();
   const kcal = parseActiveEnergy(raw);
   if (kcal == null) {
-    setError("today-error", "Active energy must be a whole number from 0 to 20,000.");
+    setError("today-error", "Active energy must be a number from 0 to 20,000.");
     return false;
   }
   await setActiveEnergy(todayKey(), kcal);
@@ -2304,7 +2304,7 @@ async function onSaveActiveEnergy(event) {
   }
   const kcal = parseActiveEnergy(raw);
   if (kcal == null) {
-    setError("active-energy-error", "Enter a whole number from 0 to 20,000, or clear the field.");
+    setError("active-energy-error", "Enter a number from 0 to 20,000, or clear the field.");
     return;
   }
   setError("active-energy-error", "");
