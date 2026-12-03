@@ -22,7 +22,6 @@
         <span class="app-version">v1.2.0</span>
       </header>
       <div class="status" id="day-status">
-        <p class="status-main" id="status-main">0 / 2,000 kcal</p>
         <p class="status-sub" id="status-sub" aria-live="polite">2,000 kcal remaining</p>
         <div class="bar-wrap">
           <div
@@ -39,29 +38,33 @@
           <span class="bar-mark" id="status-mark-breakfast" hidden aria-hidden="true"></span>
           <span class="bar-mark" id="status-mark-lunch" hidden aria-hidden="true"></span>
         </div>
+        <details class="status-details" id="status-details">
+          <summary>Details</summary>
+          <p class="status-main" id="status-main">0 / 2,000 kcal</p>
+          <p class="status-extra" id="status-extra" hidden></p>
+          <h2>Active energy</h2>
+          <form id="active-energy-form" class="quick-add">
+            <div class="inline-field">
+              <input
+                id="active-energy"
+                inputmode="numeric"
+                autocomplete="off"
+                enterkeyhint="done"
+                placeholder="kcal from Apple Health"
+                aria-label="Active energy today"
+              />
+              <button type="submit" class="add-btn">Save</button>
+            </div>
+            <p class="hint">Sedentary base plus this number. Clear the field and save to remove. Shortcut: <code>?activeEnergy=350</code></p>
+            <p id="active-energy-error" class="error" hidden></p>
+          </form>
+        </details>
       </div>
     </div>
 
     <main id="main">
       <section id="view-today" data-view="today">
         <p id="today-error" class="error" hidden></p>
-
-        <h2>Active energy</h2>
-        <form id="active-energy-form" class="quick-add">
-          <div class="inline-field">
-            <input
-              id="active-energy"
-              inputmode="numeric"
-              autocomplete="off"
-              enterkeyhint="done"
-              placeholder="kcal from Apple Health"
-              aria-label="Active energy today"
-            />
-            <button type="submit" class="add-btn">Save</button>
-          </div>
-          <p class="hint">Sedentary base plus this number. Clear the field and save to remove. Shortcut: <code>?activeEnergy=350</code></p>
-          <p id="active-energy-error" class="error" hidden></p>
-        </form>
 
         <h2>Quick add</h2>
         <form id="quick-add" class="quick-add">

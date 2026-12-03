@@ -260,59 +260,78 @@ function paintMarks(distribution, show) {
 
 function paintStatus(consumed, target, distribution, minutes, burnInfo = null) {
   const main = $("status-main");
-  const sub = $("status-sub");
+  const hero = $("status-sub");
+  const extra = $("status-extra");
   const bar = $("status-bar");
   const fill = $("status-fill");
   paintMarks(distribution, target != null);
+
+  const burnLine =
+    burnInfo && Number.isInteger(burnInfo.base) && Number.isInteger(burnInfo.burn)
+      ? `${formatNum(burnInfo.base)} + ${formatNum(burnInfo.burn)} active`
+      : null;
+
+  const setExtra = (lines) => {
+    if (!extra) return;
+    if (!lines.length) {
+      extra.hidden = true;
+      extra.textContent = "";
+      return;
+    }
+    extra.hidden = false;
+    extra.textContent = lines.join("\n");
+  };
+
   if (target == null) {
     main.textContent = `${formatNum(consumed)} kcal`;
-    sub.textContent = "Set a daily target";
-    sub.classList.remove("over");
+    hero.textContent = "Set a daily target";
+    hero.classList.remove("over");
+    setExtra([]);
     bar.classList.remove("over", "pace");
     fill.style.width = "0%";
     bar.setAttribute("aria-valuemax", "0");
     bar.setAttribute("aria-valuenow", String(consumed));
-    bar.setAttribute("aria-valuetext", sub.textContent);
+    bar.setAttribute("aria-valuetext", hero.textContent);
     return;
   }
+
   main.textContent = `${formatNum(consumed)} / ${formatNum(target)} kcal`;
   const percent = paceCap(distribution, minutes);
   const cap = paceKcal(target, percent);
   const over = consumed > target;
   const paceOver = !over && percent < 100 && consumed > cap;
   const meal = minutes < distribution.lunchStart ? "breakfast" : "lunch";
-  const burnLine =
-    burnInfo && Number.isInteger(burnInfo.base) && Number.isInteger(burnInfo.burn)
-      ? `${formatNum(burnInfo.base)} + ${formatNum(burnInfo.burn)} active`
-      : null;
-  sub.classList.toggle("over", over || paceOver);
+  hero.classList.toggle("over", over || paceOver);
   bar.classList.toggle("over", over);
   bar.classList.toggle("pace", paceOver);
+
   if (over) {
-    const lines = [`${formatNum(consumed - target)} kcal over`];
-    if (burnLine) lines.unshift(burnLine);
-    sub.textContent = lines.join("\n");
+    hero.textContent = `${formatNum(consumed - target)} kcal over`;
+    setExtra(burnLine ? [burnLine] : []);
     fill.style.width = "100%";
   } else if (paceOver) {
-    const lines = [`${formatNum(consumed - cap)} kcal over ${meal}`];
-    if (burnLine) lines.unshift(burnLine);
-    sub.textContent = lines.join("\n");
+    hero.textContent = `${formatNum(consumed - cap)} kcal over ${meal}`;
+    setExtra(burnLine ? [burnLine] : []);
     fill.style.width = `${Math.min(100, (consumed / target) * 100)}%`;
   } else {
     const remainders = mealRemainders(consumed, target, distribution, minutes);
-    const lines = remainders
-      ? [
-          `${formatNum(remainders.left)} kcal left for ${remainders.meal}`,
-          ...remainders.upcoming.map((row) => `${formatNum(row.kcal)} kcal ${row.meal}`),
-        ]
-      : [`${formatNum(target - consumed)} kcal remaining`];
-    if (burnLine) lines.unshift(burnLine);
-    sub.textContent = lines.join("\n");
+    hero.textContent = remainders
+      ? `${formatNum(remainders.left)} kcal left for ${remainders.meal}`
+      : `${formatNum(target - consumed)} kcal remaining`;
+    const detailLines = [];
+    if (burnLine) detailLines.push(burnLine);
+    if (remainders) {
+      for (const row of remainders.upcoming) {
+        detailLines.push(`${formatNum(row.kcal)} kcal ${row.meal}`);
+      }
+    }
+    setExtra(detailLines);
     fill.style.width = `${Math.min(100, (consumed / target) * 100)}%`;
   }
+
   bar.setAttribute("aria-valuemax", String(target));
   bar.setAttribute("aria-valuenow", String(consumed));
-  bar.setAttribute("aria-valuetext", sub.textContent.replaceAll("\n", "; "));
+  bar.setAttribute("aria-valuetext", hero.textContent);
 }
 
 async function loadTodayBudget() {
