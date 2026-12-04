@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/BrendenWalker/foodlog/server/internal/auth"
 	"github.com/BrendenWalker/foodlog/server/internal/store"
 )
 
@@ -41,6 +42,14 @@ func (s *Server) Handler() http.Handler {
 	return s.CORS(s.Routes())
 }
 
+func (s *Server) scoped(r *http.Request) (store.UserStore, bool) {
+	userID, ok := auth.UserID(r.Context())
+	if !ok {
+		return nil, false
+	}
+	return s.Store.For(userID), true
+}
+
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	if err := s.Store.Ping(r.Context()); err != nil {
 		http.Error(w, "db unavailable", http.StatusServiceUnavailable)
@@ -51,7 +60,12 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
-	meta, err := s.Store.Meta(r.Context())
+	st, ok := s.scoped(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	meta, err := st.Meta(r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -60,12 +74,17 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) list(w http.ResponseWriter, r *http.Request) {
+	st, ok := s.scoped(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
 	table := r.PathValue("table")
 	if !store.ValidTable(table) {
 		http.NotFound(w, r)
 		return
 	}
-	docs, err := s.Store.List(r.Context(), table)
+	docs, err := st.List(r.Context(), table)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -74,13 +93,18 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) put(w http.ResponseWriter, r *http.Request) {
+	st, ok := s.scoped(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
 	table := r.PathValue("table")
 	id := r.PathValue("id")
 	if !store.ValidTable(table) || id == "" {
 		http.NotFound(w, r)
 		return
 	}
-	if err := s.maybeIdempotent(r); err != nil {
+	if err := s.maybeIdempotent(r, st); err != nil {
 		if err == errDuplicate {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -102,22 +126,27 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "id mismatch", http.StatusBadRequest)
 		return
 	}
-	if err := s.Store.Put(r.Context(), table, id, body); err != nil {
+	if err := st.Put(r.Context(), table, id, body); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	_ = s.remember(r)
+	_ = s.remember(r, st)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) del(w http.ResponseWriter, r *http.Request) {
+	st, ok := s.scoped(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
 	table := r.PathValue("table")
 	id := r.PathValue("id")
 	if !store.ValidTable(table) || id == "" {
 		http.NotFound(w, r)
 		return
 	}
-	if err := s.maybeIdempotent(r); err != nil {
+	if err := s.maybeIdempotent(r, st); err != nil {
 		if err == errDuplicate {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -125,15 +154,20 @@ func (s *Server) del(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := s.Store.Delete(r.Context(), table, id); err != nil {
+	if err := st.Delete(r.Context(), table, id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	_ = s.remember(r)
+	_ = s.remember(r, st)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) replaceTable(w http.ResponseWriter, r *http.Request) {
+	st, ok := s.scoped(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
 	table := r.PathValue("table")
 	if !store.ValidTable(table) {
 		http.NotFound(w, r)
@@ -149,7 +183,7 @@ func (s *Server) replaceTable(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "expected a JSON array", http.StatusBadRequest)
 		return
 	}
-	if err := s.Store.ReplaceAll(r.Context(), table, docs); err != nil {
+	if err := st.ReplaceAll(r.Context(), table, docs); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -157,15 +191,20 @@ func (s *Server) replaceTable(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) dump(w http.ResponseWriter, r *http.Request) {
+	st, ok := s.scoped(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
 	out := map[string]any{}
-	meta, err := s.Store.Meta(r.Context())
+	meta, err := st.Meta(r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	out["meta"] = meta
 	for _, table := range store.Tables {
-		docs, err := s.Store.List(r.Context(), table)
+		docs, err := st.List(r.Context(), table)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -176,6 +215,11 @@ func (s *Server) dump(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) putDump(w http.ResponseWriter, r *http.Request) {
+	st, ok := s.scoped(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
 	body, err := readBody(r, s.MaxBytes)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -196,7 +240,7 @@ func (s *Server) putDump(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if err := s.Store.ReplaceAll(r.Context(), table, docs); err != nil {
+		if err := st.ReplaceAll(r.Context(), table, docs); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -210,12 +254,12 @@ type errString string
 
 func (e errString) Error() string { return string(e) }
 
-func (s *Server) maybeIdempotent(r *http.Request) error {
+func (s *Server) maybeIdempotent(r *http.Request, st store.UserStore) error {
 	id := strings.TrimSpace(r.Header.Get("X-Client-Mutation-Id"))
 	if id == "" {
 		return nil
 	}
-	seen, err := s.Store.SeenMutation(r.Context(), id)
+	seen, err := st.SeenMutation(r.Context(), id)
 	if err != nil {
 		return err
 	}
@@ -225,12 +269,12 @@ func (s *Server) maybeIdempotent(r *http.Request) error {
 	return nil
 }
 
-func (s *Server) remember(r *http.Request) error {
+func (s *Server) remember(r *http.Request, st store.UserStore) error {
 	id := strings.TrimSpace(r.Header.Get("X-Client-Mutation-Id"))
 	if id == "" {
 		return nil
 	}
-	return s.Store.RememberMutation(r.Context(), id)
+	return st.RememberMutation(r.Context(), id)
 }
 
 func (s *Server) cors(next http.Handler) http.Handler {

@@ -34,7 +34,8 @@ func main() {
 
 	apiServer := &api.Server{Store: st, MaxBytes: cfg.MaxBytes, Origins: cfg.CORSOrigins}
 	// CORS must wrap auth: preflight has no Bearer token; 401s need ACAO too.
-	handler := apiServer.CORS(auth.New(cfg.SyncSecret).Middleware(apiServer.Routes()))
+	guard := auth.New(cfg.Credentials, cfg.TrustProxy)
+	handler := apiServer.CORS(guard.Middleware(apiServer.Routes()))
 
 	httpServer := &http.Server{
 		Addr:              cfg.Addr,

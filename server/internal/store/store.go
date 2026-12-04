@@ -23,11 +23,16 @@ var Tables = []string{
 
 type Meta map[string]int64
 
-// Store is the DB-agnostic persistence surface for sync.
+// Store is the DB-agnostic root: migrate/ping plus per-user scopes.
 type Store interface {
 	Close() error
 	Ping(ctx context.Context) error
 	Migrate(ctx context.Context) error
+	For(userID string) UserStore
+}
+
+// UserStore is the persistence surface for one user's partition.
+type UserStore interface {
 	Meta(ctx context.Context) (Meta, error)
 
 	List(ctx context.Context, table string) ([]json.RawMessage, error)

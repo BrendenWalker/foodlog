@@ -4,7 +4,8 @@
 #   docker pull ghcr.io/brendenwalker/foodlog-sync:1.8.0
 #   docker stack deploy -c docker-stack.example.yml foodlog
 #
-# Put Traefik/Caddy/nginx TLS in front; the PWA requires HTTPS.
+# Terminate TLS at HAProxy/Traefik/Caddy on the proxy network; keep this
+# service off the public internet. The PWA requires HTTPS.
 # If the package is private: docker login ghcr.io
 
 services:
@@ -13,8 +14,10 @@ services:
     environment:
       FOODLOG_ADDR: ":8080"
       DATABASE_URL: postgres://foodlog:SECRET@postgres:5432/foodlog?sslmode=require
-      FOODLOG_SYNC_SECRET: oats-42
+      # name:token — rotate a token by changing it under the same name and restarting.
+      FOODLOG_SYNC_SECRETS: me:replace-with-a-long-secret
       FOODLOG_CORS_ORIGINS: https://brendenwalker.github.io
+      FOODLOG_TRUST_PROXY: "1"
     networks:
       - proxy
       - internal

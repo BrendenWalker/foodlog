@@ -56,13 +56,33 @@ Foods, meals, and the daily calorie target stay in this browser. Use **Settings 
 
 The PWA stores data on-device by default. Settings → Sync can point at a small Docker API that keeps a central copy in Postgres (or SQLite) so desktop and phone stay aligned, including offline queues.
 
+Put **HAProxy** (or similar) in front to terminate TLS with your wildcard cert. Keep the Go process on a private network — do not expose port 8080 publicly. Auth is a bearer secret; set `FOODLOG_TRUST_PROXY=1` only when the proxy sets `X-Forwarded-For`.
+
+### Secrets and users
+
+Each `name:token` pair is one user partition (`user_id` = name). Tokens must be at least 16 characters. Rotate a token by changing it under the **same name** and restarting; data stays put.
+
 ```
 cd server
-export FOODLOG_SYNC_SECRET='oats-42'
+export FOODLOG_SYNC_SECRETS='alice:replace-with-long-secret,bob:another-long-secret'
+export FOODLOG_CORS_ORIGINS='https://brendenwalker.github.io'
 docker compose up --build -d
 ```
 
-Set the PWA server URL to your HTTPS endpoint and the same shared secret. Semver tags publish both the Pages site and `ghcr.io/brendenwalker/foodlog-sync` (`latest` plus the version, e.g. `1.8.0`). PRs that touch `server/` only test-build the image. For Swarm, pull that image and point `DATABASE_URL` at your Postgres; see `server/docker-stack.example.yml`.
+Legacy single-secret still works: `FOODLOG_SYNC_SECRET` alone maps to user id `default`. Prefer `FOODLOG_SYNC_SECRETS` when both are set.
+
+Give each person their token in the PWA Sync settings (same HTTPS URL). Semver tags publish both the Pages site and `ghcr.io/brendenwalker/foodlog-sync` (`latest` plus the version, e.g. `1.8.0`). PRs that touch `server/` only test-build the image. For Swarm, pull that image and point `DATABASE_URL` at your Postgres; see `server/docker-stack.example.yml`.
+
+### Claim existing data as a named user
+
+After upgrading, existing rows are under `user_id = default`. To rename that partition (e.g. to `brenden`) after configuring `brenden:<token>`:
+
+```sql
+-- see server/scripts/rename-user.sql
+UPDATE foods SET user_id = 'brenden' WHERE user_id = 'default';
+-- …repeat for foodComponents, entries, targets, weights, weightGoals,
+-- activeEnergy, categories, distribution, meta, mutations
+```
 
 ## Publish
 

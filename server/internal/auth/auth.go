@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"net"
@@ -8,17 +9,42 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/BrendenWalker/foodlog/server/internal/config"
 )
 
-type Guard struct {
-	secret []byte
-	mu     sync.Mutex
-	fails  map[string][]time.Time
+type ctxKey int
+
+const userIDKey ctxKey = 1
+
+type credential struct {
+	userID string
+	hash   []byte
 }
 
-func New(secret string) *Guard {
-	sum := sha256.Sum256([]byte(secret))
-	return &Guard{secret: sum[:], fails: map[string][]time.Time{}}
+type Guard struct {
+	creds      []credential
+	trustProxy bool
+	mu         sync.Mutex
+	fails      map[string][]time.Time
+}
+
+func New(creds []config.Credential, trustProxy bool) *Guard {
+	out := make([]credential, 0, len(creds))
+	for _, c := range creds {
+		sum := sha256.Sum256([]byte(c.Secret))
+		out = append(out, credential{userID: c.UserID, hash: sum[:]})
+	}
+	return &Guard{creds: out, trustProxy: trustProxy, fails: map[string][]time.Time{}}
+}
+
+func UserID(ctx context.Context) (string, bool) {
+	v, ok := ctx.Value(userIDKey).(string)
+	return v, ok && v != ""
+}
+
+func WithUserID(ctx context.Context, userID string) context.Context {
+	return context.WithValue(ctx, userIDKey, userID)
 }
 
 func (g *Guard) Middleware(next http.Handler) http.Handler {
@@ -27,20 +53,41 @@ func (g *Guard) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		ip := clientIP(r)
+		ip := clientIP(r, g.trustProxy)
 		if g.blocked(ip) {
 			http.Error(w, "Too many auth failures. Try again later.", http.StatusTooManyRequests)
 			return
 		}
 		got := bearer(r.Header.Get("Authorization"))
-		if got == "" || subtle.ConstantTimeCompare(g.hash(got), g.secret) != 1 {
+		userID, ok := g.match(got)
+		if !ok {
 			g.fail(ip)
 			w.Header().Set("WWW-Authenticate", `Bearer realm="foodlog"`)
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(WithUserID(r.Context(), userID)))
 	})
+}
+
+func (g *Guard) match(secret string) (string, bool) {
+	if secret == "" || len(g.creds) == 0 {
+		return "", false
+	}
+	got := g.hash(secret)
+	var matched string
+	var hits int
+	for _, c := range g.creds {
+		if subtle.ConstantTimeCompare(got, c.hash) == 1 {
+			matched = c.userID
+			hits++
+		}
+	}
+	// Constant-time-ish: always walk all creds; accept only exactly one hit.
+	if hits == 1 {
+		return matched, true
+	}
+	return "", false
 }
 
 func (g *Guard) hash(secret string) []byte {
@@ -85,10 +132,15 @@ func bearer(header string) string {
 	return strings.TrimSpace(header[len(prefix):])
 }
 
-func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		return strings.TrimSpace(parts[0])
+func clientIP(r *http.Request, trustProxy bool) string {
+	if trustProxy {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			// HAProxy appends the client; the rightmost hop is the immediate client
+			// when the proxy overwrites/append correctly. Take the first (leftmost)
+			// original client address from a trusted proxy chain.
+			parts := strings.Split(xff, ",")
+			return strings.TrimSpace(parts[0])
+		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

@@ -7,14 +7,22 @@ import (
 
 	"github.com/BrendenWalker/foodlog/server/internal/api"
 	"github.com/BrendenWalker/foodlog/server/internal/auth"
+	"github.com/BrendenWalker/foodlog/server/internal/config"
 )
+
+func testGuard() *auth.Guard {
+	return auth.New([]config.Credential{{
+		UserID: config.DefaultUserID,
+		Secret: "test-secret-16ch!",
+	}}, false)
+}
 
 func TestOPTIONSPreflightSucceedsWithoutAuth(t *testing.T) {
 	s := &api.Server{
 		Origins:  []string{"https://brendenwalker.github.io"},
 		MaxBytes: 1 << 20,
 	}
-	h := s.CORS(auth.New("test-secret").Middleware(s.Routes()))
+	h := s.CORS(testGuard().Middleware(s.Routes()))
 
 	req := httptest.NewRequest(http.MethodOptions, "/v1/meta", nil)
 	req.Header.Set("Origin", "https://brendenwalker.github.io")
@@ -36,7 +44,7 @@ func TestUnauthorizedStillExposesCORS(t *testing.T) {
 		Origins:  []string{"https://brendenwalker.github.io"},
 		MaxBytes: 1 << 20,
 	}
-	h := s.CORS(auth.New("test-secret").Middleware(s.Routes()))
+	h := s.CORS(testGuard().Middleware(s.Routes()))
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/meta", nil)
 	req.Header.Set("Origin", "https://brendenwalker.github.io")

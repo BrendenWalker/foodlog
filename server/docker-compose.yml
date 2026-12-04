@@ -2,8 +2,11 @@
 # Point DATABASE_URL at your in-house Postgres in production and drop the `db` service.
 #
 #   cd server
-#   export FOODLOG_SYNC_SECRET='oats-42'
+#   export FOODLOG_SYNC_SECRETS='alice:replace-with-long-secret,bob:another-long-secret'
 #   docker compose up --build -d
+#
+# Put HAProxy (or similar) in front for TLS. Do not publish 8080 on the public internet
+# in production — keep the backend on a private network and terminate TLS at the proxy.
 #
 # Published images (on semver tag push, same as Pages):
 #   ghcr.io/brendenwalker/foodlog-sync:latest
@@ -23,9 +26,12 @@ services:
       FOODLOG_ADDR: ":8080"
       # Postgres (compose db service below) or sqlite:./data/foodlog.db
       DATABASE_URL: postgres://foodlog:foodlog@db:5432/foodlog?sslmode=disable
-      FOODLOG_SYNC_SECRET: ${FOODLOG_SYNC_SECRET:-change-me-now}
+      # name:token pairs (token >= 16 chars). Or set FOODLOG_SYNC_SECRET for user "default".
+      FOODLOG_SYNC_SECRETS: ${FOODLOG_SYNC_SECRETS:?set FOODLOG_SYNC_SECRETS=name:token,...}
       # Comma-separated Origins for the GitHub Pages PWA (required in browsers).
       FOODLOG_CORS_ORIGINS: ${FOODLOG_CORS_ORIGINS:-http://localhost:5500,https://brendenwalker.github.io}
+      # Set to 1 only when a trusted reverse proxy sets X-Forwarded-For.
+      FOODLOG_TRUST_PROXY: ${FOODLOG_TRUST_PROXY:-0}
     depends_on:
       db:
         condition: service_healthy
