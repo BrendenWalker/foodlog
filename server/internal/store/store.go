@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // Table names match the PWA sync surface.
@@ -117,4 +118,47 @@ func DocID(table string, doc json.RawMessage) (string, error) {
 		return "", fmt.Errorf("%s row is missing id", table)
 	}
 	return row.ID, nil
+}
+
+// NormalizePut fills path-derived fields before DocID checks.
+// For activeEnergy, dateKey may be omitted (taken from the URL id) and
+// updatedAt defaults to now (Unix ms) when missing.
+func NormalizePut(table, id string, doc json.RawMessage, now func() int64) (json.RawMessage, error) {
+	if now == nil {
+		now = func() int64 { return time.Now().UnixMilli() }
+	}
+	if table != "activeEnergy" {
+		return doc, nil
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(doc, &raw); err != nil {
+		return nil, fmt.Errorf("invalid json")
+	}
+	if _, ok := raw["kcal"]; !ok {
+		return nil, fmt.Errorf("active energy is missing kcal")
+	}
+	if dateRaw, ok := raw["dateKey"]; ok && string(dateRaw) != "null" {
+		var dateKey string
+		if err := json.Unmarshal(dateRaw, &dateKey); err != nil {
+			return nil, fmt.Errorf("active energy dateKey must be a string")
+		}
+		dateKey = strings.TrimSpace(dateKey)
+		if dateKey != "" && dateKey != id {
+			return nil, fmt.Errorf("id mismatch")
+		}
+	}
+	raw["dateKey"], _ = json.Marshal(id)
+	if updatedRaw, ok := raw["updatedAt"]; !ok || string(updatedRaw) == "null" {
+		raw["updatedAt"], _ = json.Marshal(now())
+	} else {
+		var n float64
+		if err := json.Unmarshal(updatedRaw, &n); err != nil || n <= 0 {
+			raw["updatedAt"], _ = json.Marshal(now())
+		}
+	}
+	out, err := json.Marshal(raw)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }

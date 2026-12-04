@@ -55,13 +55,13 @@ Automations can run that after meals or when a workout ends.
 
 Requires Sync set up (HTTPS URL + your bearer token). Auth is a header only — do not put the token in the URL.
 
-Document shape (path id must match `dateKey`):
+`PUT /v1/activeEnergy/{date}` — the date is only in the URL. Body needs **`kcal`**; the server fills `dateKey` from the path and `updatedAt` with the current time.
 
 ```json
-{"dateKey":"2026-03-04","kcal":350,"updatedAt":1710000000000}
+{"kcal":350}
 ```
 
-Example with curl (`dateKey` = today, `kcal` = cumulative Active Energy):
+Example with curl (cumulative Active Energy for today):
 
 ```bash
 DATE=$(date +%F)
@@ -72,21 +72,23 @@ HOST='https://sync.example.com'
 curl -sS -X PUT "$HOST/v1/activeEnergy/$DATE" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d "{\"dateKey\":\"$DATE\",\"kcal\":$KCAL,\"updatedAt\":$(date +%s000)}"
+  -d "{\"kcal\":$KCAL}"
 ```
 
-Example Shortcut (Get Contents of URL, not Open URL):
+Example Shortcut (**Get Contents of URL**, not Open URL):
 
-1. **Find Health Samples** → Active Energy (kcal) for today → keep the Value as `KCAL`.
-2. **Format Date** (Current Date) → custom `yyyy-MM-dd` → `DATE`.
+1. **Find Health Samples** → Active Energy (kcal) for today. Remember the sample **Value** (a Number) — call it `KCAL`.
+2. **Format Date** → Current Date → Custom → `yyyy-MM-dd`. Remember that Text — call it `DATE`.
 3. **Get Contents of URL**
-   - Method: `PUT`
-   - URL: `https://YOUR_SYNC_HOST/v1/activeEnergy/DATE` (insert `DATE`)
-   - Headers: `Authorization` = `Bearer YOUR_TOKEN`, `Content-Type` = `application/json`
-   - Request Body (JSON): `dateKey` = `DATE`, `kcal` = `KCAL`, `updatedAt` = current Unix time in milliseconds (or any positive number; the PWA stores the row as sent)
+   - **URL** (URL): `https://YOUR_SYNC_HOST/v1/activeEnergy/` then insert the `DATE` Magic Variable so the path ends with today’s `yyyy-MM-dd` (example: `https://sync.example.com/v1/activeEnergy/2026-03-04`).
+   - **Method**: `PUT`
+   - **Headers** (each value is Text):
+     - `Authorization` → Text `Bearer YOUR_TOKEN` (space after `Bearer`)
+     - `Content-Type` → Text `application/json`
+   - **Request Body**: JSON — one dictionary entry:
+     - `kcal` → **Number** → insert `KCAL` (the Health Value; whole kcal is fine)
 
-After the PUT, open the PWA (or wait for its next sync). Today’s budget should include that burn once `activeEnergy` has been pulled.
-
+A successful PUT returns empty with HTTP 204. Open the PWA (or wait for its next sync); Today’s budget should include that burn once `activeEnergy` has been pulled.
 ## On this phone
 
 Foods, meals, and the daily calorie target stay in this browser. Use **Settings → Export Data** to save a backup, and **Import Data** to restore one.

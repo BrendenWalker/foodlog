@@ -117,6 +117,11 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	body, err = store.NormalizePut(table, id, body, nil)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	docID, err := store.DocID(table, body)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

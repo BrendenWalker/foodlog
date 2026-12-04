@@ -1,0 +1,49 @@
+package store
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestNormalizePutActiveEnergyFillsDefaults(t *testing.T) {
+	got, err := NormalizePut("activeEnergy", "2026-03-04", json.RawMessage(`{"kcal":350.7}`), func() int64 { return 1710000000000 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row struct {
+		DateKey   string  `json:"dateKey"`
+		Kcal      float64 `json:"kcal"`
+		UpdatedAt int64   `json:"updatedAt"`
+	}
+	if err := json.Unmarshal(got, &row); err != nil {
+		t.Fatal(err)
+	}
+	if row.DateKey != "2026-03-04" || row.Kcal != 350.7 || row.UpdatedAt != 1710000000000 {
+		t.Fatalf("%+v", row)
+	}
+}
+
+func TestNormalizePutActiveEnergyRejectsDateMismatch(t *testing.T) {
+	_, err := NormalizePut("activeEnergy", "2026-03-04", json.RawMessage(`{"dateKey":"2026-01-01","kcal":1}`), nil)
+	if err == nil || err.Error() != "id mismatch" {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestNormalizePutActiveEnergyRequiresKcal(t *testing.T) {
+	_, err := NormalizePut("activeEnergy", "2026-03-04", json.RawMessage(`{}`), nil)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestNormalizePutLeavesOtherTablesAlone(t *testing.T) {
+	in := json.RawMessage(`{"id":"f1","name":"Apple"}`)
+	got, err := NormalizePut("foods", "f1", in, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(in) {
+		t.Fatalf("%s", got)
+	}
+}
