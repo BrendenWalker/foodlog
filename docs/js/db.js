@@ -946,10 +946,12 @@ export function parseActiveEnergy(raw) {
   return rounded;
 }
 
+// Sync/import may see Health floats (server used to store them). Round like parseActiveEnergy.
 export function normalizeActiveEnergyKcal(value) {
-  if (typeof value !== "number" || !Number.isInteger(value) || !Number.isSafeInteger(value)) return null;
-  if (value < 0 || value > ACTIVE_ENERGY_MAX) return null;
-  return value;
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  if (!Number.isSafeInteger(rounded) || rounded < 0 || rounded > ACTIVE_ENERGY_MAX) return null;
+  return rounded;
 }
 
 // Replaces the day's Active Energy (Health cumulative total). Never stacks runs.
@@ -1751,6 +1753,17 @@ function selfCheckImport() {
     activeEnergy: [{ dateKey: "2026-03-01", kcal: 350, updatedAt: 1 }],
   });
   assertImport(version5.activeEnergy[0].kcal === 350, "version 5 active energy");
+  const healthFloat = validateImport({
+    schemaVersion: 5,
+    foods: [],
+    entries: [],
+    targets: [],
+    weights: [],
+    foodComponents: [],
+    weightGoals: [],
+    activeEnergy: [{ dateKey: "2026-12-04", kcal: 522.1489999999945, updatedAt: 1 }],
+  });
+  assertImport(healthFloat.activeEnergy[0].kcal === 522, "round Health float active energy on import");
   assertImportFails(
     () => validateImport({ schemaVersion: 2, foods: [], entries: [], targets: [] }),
     "missing weigh-ins",
@@ -2415,6 +2428,10 @@ function selfCheckTrendAdjust() {
   assertImport(parseActiveEnergy("123.4567890123") === 123, "round long Health decimals");
   assertImport(parseActiveEnergy("350,6") === 351, "accept comma decimal from locale");
   assertImport(parseActiveEnergy("01") === 1, "leading zero integer from Shortcuts is fine");
+  assertImport(normalizeActiveEnergyKcal(522.1489999999945) === 522, "normalize rounds Health float");
+  assertImport(normalizeActiveEnergyKcal(350) === 350, "normalize keeps whole kcal");
+  assertImport(normalizeActiveEnergyKcal(-1) === null, "normalize rejects negative");
+  assertImport(normalizeActiveEnergyKcal(20000.5) === null, "normalize rejects over max after round");
 
   const manualTarget = { effectiveDate: "2026-03-01", calories: 2000, mode: "manual" };
   assertImport(sedentaryBaseCalories(manualTarget) === 2000, "manual base is the stored target");

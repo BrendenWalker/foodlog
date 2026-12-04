@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -146,7 +147,7 @@ func NormalizePut(table, id string, doc json.RawMessage, now func() int64) (json
 	if !ok || string(kcalRaw) == "null" {
 		return nil, fmt.Errorf("active energy is missing kcal")
 	}
-	// Shortcuts sometimes send Text; coerce numeric strings to a JSON number.
+	// Shortcuts/Health often send floats or Text; coerce and round to whole kcal.
 	var kcalNum float64
 	if err := json.Unmarshal(kcalRaw, &kcalNum); err != nil {
 		var kcalStr string
@@ -158,8 +159,12 @@ func NormalizePut(table, id string, doc json.RawMessage, now func() int64) (json
 		if err != nil {
 			return nil, fmt.Errorf("active energy kcal must be a number")
 		}
-		raw["kcal"], _ = json.Marshal(n)
+		kcalNum = n
 	}
+	if math.IsNaN(kcalNum) || math.IsInf(kcalNum, 0) {
+		return nil, fmt.Errorf("active energy kcal must be a number")
+	}
+	raw["kcal"], _ = json.Marshal(int64(math.Round(kcalNum)))
 	if dateRaw, ok := raw["dateKey"]; ok && string(dateRaw) != "null" {
 		var dateKey string
 		if err := json.Unmarshal(dateRaw, &dateKey); err != nil {

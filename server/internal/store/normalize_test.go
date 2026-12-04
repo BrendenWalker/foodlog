@@ -18,7 +18,7 @@ func TestNormalizePutActiveEnergyFillsDefaults(t *testing.T) {
 	if err := json.Unmarshal(got, &row); err != nil {
 		t.Fatal(err)
 	}
-	if row.DateKey != "2026-03-04" || row.Kcal != 350.7 || row.UpdatedAt != 1710000000000 {
+	if row.DateKey != "2026-03-04" || row.Kcal != 351 || row.UpdatedAt != 1710000000000 {
 		t.Fatalf("%+v", row)
 	}
 }
@@ -48,7 +48,23 @@ func TestNormalizePutActiveEnergyCoercesStringKcal(t *testing.T) {
 	if err := json.Unmarshal(got, &row); err != nil {
 		t.Fatal(err)
 	}
-	if row.Kcal != 350.4 {
+	if row.Kcal != 350 {
+		t.Fatalf("%+v", row)
+	}
+}
+
+func TestNormalizePutActiveEnergyRoundsHealthFloat(t *testing.T) {
+	got, err := NormalizePut("activeEnergy", "2026-12-04", json.RawMessage(`{"kcal":522.1489999999945}`), func() int64 { return 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row struct {
+		Kcal float64 `json:"kcal"`
+	}
+	if err := json.Unmarshal(got, &row); err != nil {
+		t.Fatal(err)
+	}
+	if row.Kcal != 522 {
 		t.Fatalf("%+v", row)
 	}
 }
