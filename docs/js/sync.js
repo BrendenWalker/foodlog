@@ -289,6 +289,7 @@ async function api(cfg, method, path, body, mutationId) {
     payload = JSON.stringify(body);
   }
   const response = await fetch(`${cfg.url}${path}`, { method, headers, body: payload });
+  // Older servers used empty 204; current servers return 200 {"ok":true} for Shortcuts.
   if (response.status === 204) return null;
   const text = await response.text();
   if (!response.ok) {

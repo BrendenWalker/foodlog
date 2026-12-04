@@ -82,13 +82,15 @@ Example Shortcut (**Get Contents of URL**, not Open URL):
 3. **Get Contents of URL**
    - **URL** (URL): `https://YOUR_SYNC_HOST/v1/activeEnergy/` then insert the `DATE` Magic Variable so the path ends with today’s `yyyy-MM-dd` (example: `https://sync.example.com/v1/activeEnergy/2026-03-04`).
    - **Method**: `PUT`
-   - **Headers** (each value is Text):
+   - **Headers** (Text):
      - `Authorization` → Text `Bearer YOUR_TOKEN` (space after `Bearer`)
-     - `Content-Type` → Text `application/json`
+     - `Content-Type` is optional when Request Body is JSON (Shortcuts usually sets it); if you add it, use Text `application/json`
    - **Request Body**: JSON — one dictionary entry:
      - `kcal` → **Number** → insert `KCAL` (the Health Value; whole kcal is fine)
 
-A successful PUT returns empty with HTTP 204. Open the PWA (or wait for its next sync); Today’s budget should include that burn once `activeEnergy` has been pulled.
+A successful PUT returns HTTP 200 with `{"ok":true}` (Shortcuts cannot parse an empty 204 body). Open the PWA (or wait for its next sync); Today’s budget should include that burn once `activeEnergy` has been pulled.
+
+If something still fails, test with curl (expect HTTP 200 and `{"ok":true}`), or set `FOODLOG_DEBUG=1` on the sync service — logs show method, path, status, Content-Type, and body preview (never the bearer token). Confirm **Request Body** is JSON (not Form) and `kcal` is a Number.
 ## On this phone
 
 Foods, meals, and the daily calorie target stay in this browser. Use **Settings → Export Data** to save a backup, and **Import Data** to restore one.

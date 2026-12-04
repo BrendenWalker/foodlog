@@ -26,6 +26,7 @@ type Config struct {
 	DatabaseURL string
 	Credentials []Credential
 	TrustProxy  bool
+	Debug       bool
 	CORSOrigins []string
 	MaxBytes    int64
 }
@@ -36,6 +37,7 @@ func Load() (Config, error) {
 		DatabaseURL: env("DATABASE_URL", ""),
 		MaxBytes:    5 << 20,
 		TrustProxy:  envTruthy("FOODLOG_TRUST_PROXY"),
+		Debug:       envTruthy("FOODLOG_DEBUG"),
 	}
 	if raw := strings.TrimSpace(os.Getenv("FOODLOG_MAX_BYTES")); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)

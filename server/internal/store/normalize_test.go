@@ -37,6 +37,22 @@ func TestNormalizePutActiveEnergyRequiresKcal(t *testing.T) {
 	}
 }
 
+func TestNormalizePutActiveEnergyCoercesStringKcal(t *testing.T) {
+	got, err := NormalizePut("activeEnergy", "2026-03-04", json.RawMessage(`{"kcal":"350.4"}`), func() int64 { return 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row struct {
+		Kcal float64 `json:"kcal"`
+	}
+	if err := json.Unmarshal(got, &row); err != nil {
+		t.Fatal(err)
+	}
+	if row.Kcal != 350.4 {
+		t.Fatalf("%+v", row)
+	}
+}
+
 func TestNormalizePutLeavesOtherTablesAlone(t *testing.T) {
 	in := json.RawMessage(`{"id":"f1","name":"Apple"}`)
 	got, err := NormalizePut("foods", "f1", in, nil)

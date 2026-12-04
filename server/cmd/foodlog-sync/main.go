@@ -36,6 +36,10 @@ func main() {
 	// CORS must wrap auth: preflight has no Bearer token; 401s need ACAO too.
 	guard := auth.New(cfg.Credentials, cfg.TrustProxy)
 	handler := apiServer.CORS(guard.Middleware(apiServer.Routes()))
+	if cfg.Debug {
+		handler = api.AccessLog(handler)
+		log.Printf("FOODLOG_DEBUG=1: request logging enabled (bodies logged, Authorization never logged)")
+	}
 
 	httpServer := &http.Server{
 		Addr:              cfg.Addr,
@@ -44,7 +48,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("foodlog-sync listening on %s", cfg.Addr)
+		log.Printf("foodlog-sync listening on %s (%d user(s))", cfg.Addr, len(cfg.Credentials))
 		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("listen: %v", err)
 		}

@@ -18,6 +18,7 @@ services:
       FOODLOG_SYNC_SECRETS: me:replace-with-a-long-secret
       FOODLOG_CORS_ORIGINS: https://brendenwalker.github.io
       FOODLOG_TRUST_PROXY: "1"
+      # FOODLOG_DEBUG: "1"   # log method/path/status/body preview (never logs Authorization)
     networks:
       - proxy
       - internal

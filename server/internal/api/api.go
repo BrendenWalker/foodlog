@@ -106,7 +106,7 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.maybeIdempotent(r, st); err != nil {
 		if err == errDuplicate {
-			w.WriteHeader(http.StatusNoContent)
+			writeOK(w)
 			return
 		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -136,7 +136,7 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.remember(r, st)
-	w.WriteHeader(http.StatusNoContent)
+	writeOK(w)
 }
 
 func (s *Server) del(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +153,7 @@ func (s *Server) del(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.maybeIdempotent(r, st); err != nil {
 		if err == errDuplicate {
-			w.WriteHeader(http.StatusNoContent)
+			writeOK(w)
 			return
 		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -164,7 +164,7 @@ func (s *Server) del(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.remember(r, st)
-	w.WriteHeader(http.StatusNoContent)
+	writeOK(w)
 }
 
 func (s *Server) replaceTable(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +192,7 @@ func (s *Server) replaceTable(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeOK(w)
 }
 
 func (s *Server) dump(w http.ResponseWriter, r *http.Request) {
@@ -250,7 +250,7 @@ func (s *Server) putDump(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeOK(w)
 }
 
 var errDuplicate = errString("duplicate mutation")
@@ -331,6 +331,12 @@ func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	enc := json.NewEncoder(w)
 	_ = enc.Encode(v)
+}
+
+// writeOK returns 200 {"ok":true} so iOS Shortcuts Get Contents of URL can parse
+// the response (it fails on empty 204 bodies even when the write succeeded).
+func writeOK(w http.ResponseWriter) {
+	writeJSON(w, map[string]bool{"ok": true})
 }
 
 func asDocList(table string, raw json.RawMessage) ([]json.RawMessage, error) {

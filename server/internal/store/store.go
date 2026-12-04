@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -134,8 +135,23 @@ func NormalizePut(table, id string, doc json.RawMessage, now func() int64) (json
 	if err := json.Unmarshal(doc, &raw); err != nil {
 		return nil, fmt.Errorf("invalid json")
 	}
-	if _, ok := raw["kcal"]; !ok {
+	kcalRaw, ok := raw["kcal"]
+	if !ok || string(kcalRaw) == "null" {
 		return nil, fmt.Errorf("active energy is missing kcal")
+	}
+	// Shortcuts sometimes send Text; coerce numeric strings to a JSON number.
+	var kcalNum float64
+	if err := json.Unmarshal(kcalRaw, &kcalNum); err != nil {
+		var kcalStr string
+		if err := json.Unmarshal(kcalRaw, &kcalStr); err != nil {
+			return nil, fmt.Errorf("active energy kcal must be a number")
+		}
+		kcalStr = strings.TrimSpace(kcalStr)
+		n, err := strconv.ParseFloat(kcalStr, 64)
+		if err != nil {
+			return nil, fmt.Errorf("active energy kcal must be a number")
+		}
+		raw["kcal"], _ = json.Marshal(n)
 	}
 	if dateRaw, ok := raw["dateKey"]; ok && string(dateRaw) != "null" {
 		var dateKey string
