@@ -2309,6 +2309,8 @@ async function ingestActiveEnergyFromUrl() {
     return false;
   }
   await setActiveEnergy(todayKey(), kcal);
+  // ponytail: best-effort; Safari often ignores unless the tab is shallow/script-opened. Upgrade: Shortcuts PUT to sync (no browser).
+  window.close();
   return true;
 }
 
