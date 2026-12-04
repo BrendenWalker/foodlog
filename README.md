@@ -78,13 +78,15 @@ curl -sS -X PUT "$HOST/v1/activeEnergy/$DATE" \
 Example Shortcut (**Get Contents of URL**, not Open URL):
 
 1. **Find Health Samples** → Active Energy (kcal) for today. Remember the sample **Value** (a Number) — call it `KCAL`.
-2. **Format Date** → Current Date → Custom → `yyyy-MM-dd`. Remember that Text — call it `DATE`.
+2. **Format Date** → Current Date → Date Format **ISO 8601** → Time Format **None**. Remember that Text as `DATE` (must be `yyyy-MM-dd`, e.g. `2026-12-04`). Do **not** use Custom `yyyy-MM-DD` (`DD` is day-of-year). Do **not** build the path from bare Day/Month numbers (those skip zero-padding). Optional: Show Result / Notification on `DATE` before the PUT — it must look like `2026-12-04`.
 3. **Get Contents of URL**
-   - **URL** (URL): `https://YOUR_SYNC_HOST/v1/activeEnergy/` then insert the `DATE` Magic Variable so the path ends with today’s `yyyy-MM-dd` (example: `https://sync.example.com/v1/activeEnergy/2026-03-04`).
+   - **URL** (URL): `https://YOUR_SYNC_HOST/v1/activeEnergy/` then insert the `DATE` Magic Variable (the Format Date Text — not Day/Month/Year from Get Details of Dates) so the path ends with today’s `yyyy-MM-dd` (example: `https://sync.example.com/v1/activeEnergy/2026-12-04`).
    - **Method**: `PUT`
    - **Headers**: only `Authorization` → Text `Bearer YOUR_TOKEN` (one space after `Bearer`). Do **not** leave blank/extra header rows — Shortcuts will fail with “cannot parse response”. `Content-Type` is optional when Request Body is JSON (Shortcuts usually sets it).
    - **Request Body**: JSON — one dictionary entry:
      - `kcal` → **Number** → insert `KCAL` (the Health Value; whole kcal is fine)
+
+If you use Format Date → Custom instead of ISO 8601, the token case matters: `yyyy-MM-dd` is correct (lowercase **`dd`**); `yyyy-MM-DD` is wrong (**`DD`** = day of year, e.g. Dec 4 → `2026-12-338`); `yyyy-MM-d` is wrong (unpadded day, e.g. `2026-12-4`). The sync server rejects path ids that are not zero-padded `yyyy-MM-dd`.
 
 A successful PUT returns HTTP 200 with `{"ok":true}`. Open the PWA (or wait for its next sync); Today’s budget should include that burn once `activeEnergy` has been pulled.
 
@@ -113,7 +115,7 @@ docker compose up --build -d
 
 Legacy single-secret still works: `FOODLOG_SYNC_SECRET` alone maps to user id `default`. Prefer `FOODLOG_SYNC_SECRETS` when both are set.
 
-Give each person their token in the PWA Sync settings (same HTTPS URL). Semver tags publish both the Pages site and `ghcr.io/brendenwalker/foodlog-sync` (`latest` plus the version, e.g. `1.17.1`). PRs that touch `server/` only test-build the image. For Swarm, pull that image and point `DATABASE_URL` at your Postgres; see `server/docker-stack.example.yml`. Optional: `FOODLOG_DEBUG=1` for request logging.
+Give each person their token in the PWA Sync settings (same HTTPS URL). Semver tags publish both the Pages site and `ghcr.io/brendenwalker/foodlog-sync` (`latest` plus the version, e.g. `1.17.2`). PRs that touch `server/` only test-build the image. For Swarm, pull that image and point `DATABASE_URL` at your Postgres; see `server/docker-stack.example.yml`. Optional: `FOODLOG_DEBUG=1` for request logging.
 
 ### Claim existing data as a named user
 

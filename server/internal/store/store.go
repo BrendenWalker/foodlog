@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// dateKeyPath matches zero-padded yyyy-MM-dd path ids (PWA dateKey shape).
+var dateKeyPath = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
 // Table names match the PWA sync surface.
 var Tables = []string{
@@ -130,6 +134,9 @@ func NormalizePut(table, id string, doc json.RawMessage, now func() int64) (json
 	}
 	if table != "activeEnergy" {
 		return doc, nil
+	}
+	if !dateKeyPath.MatchString(id) {
+		return nil, fmt.Errorf("active energy id must be yyyy-MM-dd")
 	}
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(doc, &raw); err != nil {

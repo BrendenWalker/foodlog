@@ -63,3 +63,16 @@ func TestNormalizePutLeavesOtherTablesAlone(t *testing.T) {
 		t.Fatalf("%s", got)
 	}
 }
+
+func TestNormalizePutActiveEnergyRejectsMalformedDateKey(t *testing.T) {
+	body := json.RawMessage(`{"kcal":1}`)
+	for _, id := range []string{"2026-12-338", "2026-12-4", "2026-12-04T00:00:00", "", "not-a-date"} {
+		_, err := NormalizePut("activeEnergy", id, body, nil)
+		if err == nil || err.Error() != "active energy id must be yyyy-MM-dd" {
+			t.Fatalf("id=%q err=%v", id, err)
+		}
+	}
+	if _, err := NormalizePut("activeEnergy", "2026-12-04", body, func() int64 { return 1 }); err != nil {
+		t.Fatal(err)
+	}
+}
