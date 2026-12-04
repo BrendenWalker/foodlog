@@ -16,7 +16,7 @@ After that first open, tracking works without a network connection.
 ## Features
 
 - **Today** — Daily progress vs target, remaining calories by meal window, quick add, recently used foods, and today’s entries with undo.
-- **Active energy** — Optional Apple Health Active Energy for today; the food budget becomes sedentary base plus that number (manual field or Shortcut URL).
+- **Active energy** — Optional Apple Health Active Energy for today; the food budget becomes sedentary base plus that number (manual field, Shortcut → PWA URL, or Shortcut → sync server).
 - **Add from Library** — Search and filter the library to log a food or meal; serving size can be scaled unless the category is fixed-amount.
 - **Library** — Save foods with name, serving, calories, and category; search and filter by category; edit or delete items.
 - **Meals** — Build a meal from gram-weighted foods, keep a draft on the phone, log it to today, or save it to the library for reuse.
@@ -82,15 +82,14 @@ Example Shortcut (**Get Contents of URL**, not Open URL):
 3. **Get Contents of URL**
    - **URL** (URL): `https://YOUR_SYNC_HOST/v1/activeEnergy/` then insert the `DATE` Magic Variable so the path ends with today’s `yyyy-MM-dd` (example: `https://sync.example.com/v1/activeEnergy/2026-03-04`).
    - **Method**: `PUT`
-   - **Headers** (Text):
-     - `Authorization` → Text `Bearer YOUR_TOKEN` (space after `Bearer`)
-     - `Content-Type` is optional when Request Body is JSON (Shortcuts usually sets it); if you add it, use Text `application/json`
+   - **Headers**: only `Authorization` → Text `Bearer YOUR_TOKEN` (one space after `Bearer`). Do **not** leave blank/extra header rows — Shortcuts will fail with “cannot parse response”. `Content-Type` is optional when Request Body is JSON (Shortcuts usually sets it).
    - **Request Body**: JSON — one dictionary entry:
      - `kcal` → **Number** → insert `KCAL` (the Health Value; whole kcal is fine)
 
-A successful PUT returns HTTP 200 with `{"ok":true}` (Shortcuts cannot parse an empty 204 body). Open the PWA (or wait for its next sync); Today’s budget should include that burn once `activeEnergy` has been pulled.
+A successful PUT returns HTTP 200 with `{"ok":true}`. Open the PWA (or wait for its next sync); Today’s budget should include that burn once `activeEnergy` has been pulled.
 
-If something still fails, test with curl (expect HTTP 200 and `{"ok":true}`), or set `FOODLOG_DEBUG=1` on the sync service — logs show method, path, status, Content-Type, and body preview (never the bearer token). Confirm **Request Body** is JSON (not Form) and `kcal` is a Number.
+If something still fails: confirm Request Body is **JSON** (not Form) and `kcal` is a **Number**; re-test with the curl above; or set `FOODLOG_DEBUG=1` on the sync service (logs method/path/status/body preview, never the bearer token).
+
 ## On this phone
 
 Foods, meals, and the daily calorie target stay in this browser. Use **Settings → Export Data** to save a backup, and **Import Data** to restore one.
@@ -114,18 +113,11 @@ docker compose up --build -d
 
 Legacy single-secret still works: `FOODLOG_SYNC_SECRET` alone maps to user id `default`. Prefer `FOODLOG_SYNC_SECRETS` when both are set.
 
-Give each person their token in the PWA Sync settings (same HTTPS URL). Semver tags publish both the Pages site and `ghcr.io/brendenwalker/foodlog-sync` (`latest` plus the version, e.g. `1.8.0`). PRs that touch `server/` only test-build the image. For Swarm, pull that image and point `DATABASE_URL` at your Postgres; see `server/docker-stack.example.yml`.
+Give each person their token in the PWA Sync settings (same HTTPS URL). Semver tags publish both the Pages site and `ghcr.io/brendenwalker/foodlog-sync` (`latest` plus the version, e.g. `1.17.1`). PRs that touch `server/` only test-build the image. For Swarm, pull that image and point `DATABASE_URL` at your Postgres; see `server/docker-stack.example.yml`. Optional: `FOODLOG_DEBUG=1` for request logging.
 
 ### Claim existing data as a named user
 
-After upgrading, existing rows are under `user_id = default`. To rename that partition (e.g. to `brenden`) after configuring `brenden:<token>`:
-
-```sql
--- see server/scripts/rename-user.sql
-UPDATE foods SET user_id = 'brenden' WHERE user_id = 'default';
--- …repeat for foodComponents, entries, targets, weights, weightGoals,
--- activeEnergy, categories, distribution, meta, mutations
-```
+After upgrading, existing rows are under `user_id = default`. To rename that partition (e.g. to `brenden`) after configuring `brenden:<token>`, run the plain SQL in [`server/scripts/rename-user.sql`](server/scripts/rename-user.sql) (edit the name literals; works in DBeaver). Schema migration itself runs automatically on server start.
 
 ## Publish
 
