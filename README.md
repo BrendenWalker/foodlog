@@ -47,6 +47,8 @@ When Active Energy is set for a day, calculated targets use the **sedentary** ac
 1. **Find Health Samples** → Active Energy (kcal), from the start of today through now (or Group By Day for today).
 2. **Open URL** → `https://brendenwalker.github.io/foodlog/?activeEnergy=VALUE` (insert the sample Value).
 
+The shortcut has to use the same path you installed. A pin is `/v1.2.3/`, and dev is `/dev/`. The root URL above is the stable app.
+
 Automations can run that after meals or when a workout ends.
 
 **Safari vs Home Screen:** Home Screen web apps keep **separate** storage from Safari. Shortcuts **Open URL** usually opens Safari, so the burn may land in a different container than the Home Screen icon. Use the sync-server Shortcut below, or the in-app field in the app you actually track with.
@@ -115,7 +117,7 @@ docker compose up --build -d
 
 Legacy single-secret still works: `FOODLOG_SYNC_SECRET` alone maps to user id `default`. Prefer `FOODLOG_SYNC_SECRETS` when both are set.
 
-Give each person their token in the PWA Sync settings (same HTTPS URL). Semver tags publish both the Pages site and `ghcr.io/brendenwalker/foodlog-sync` (`latest` plus the version, e.g. `1.17.2`). PRs that touch `server/` only test-build the image. For Swarm, pull that image and point `DATABASE_URL` at your Postgres; see `server/docker-stack.example.yml`. Optional: `FOODLOG_DEBUG=1` for request logging.
+Give each person their token in the PWA Sync settings (same HTTPS URL). A stable semver tag publishes the Pages root and `ghcr.io/brendenwalker/foodlog-sync` (`latest`, the `X.Y` tag, and the version, e.g. `1.17.3`). Pushes to `dev` that touch `server/` publish the moving image tag `dev`. A prerelease tag publishes that version only, not `latest`. PRs that touch `server/` only test-build the image. For Swarm, pull that image and point `DATABASE_URL` at your Postgres; see `server/docker-stack.example.yml`. Optional: `FOODLOG_DEBUG=1` for request logging.
 
 ### Claim existing data as a named user
 
@@ -125,7 +127,13 @@ After upgrading, existing rows are under `user_id = default`. To rename that par
 
 The app is the `docs/` folder. The README stays in the repository and is not part of the site.
 
-A semver tag publishes the site. Pushes to `main` do not.
+Pushes to `main` do not publish. A stable semver tag (`v1.2.3`, no prerelease suffix) cut from `main` publishes the Pages root and freezes that same release at `/v1.2.3/`. Pushes to `dev` publish `/dev/` only. A prerelease tag such as `v1.2.3-rc.1` publishes `/v1.2.3-rc.1/` and does not move the root.
+
+- Stable (Home Screen): https://brendenwalker.github.io/foodlog/
+- Dev: https://brendenwalker.github.io/foodlog/dev/
+- Pin: https://brendenwalker.github.io/foodlog/v1.2.3/
+
+Opening or installing a pin URL stays on that version. The header shows the tag, or `dev@` plus a short commit on the dev path. Dev keeps its own on-phone database (`foodlog-dev`). Stable and pins share the existing log. An older pin that cannot read a newer database leaves the data alone and asks you to open the current app.
 
 Once, in the repository settings, open **Pages → Build and deployment** and set **Source** to **GitHub Actions**. While Source is still "Deploy from a branch", pushes to `main` keep publishing.
 
@@ -133,5 +141,3 @@ Once, in the repository settings, open **Pages → Build and deployment** and se
 git tag v1.2.3
 git push origin v1.2.3
 ```
-
-Prerelease tags such as `v1.2.3-rc.1` publish too. The header shows the tag.

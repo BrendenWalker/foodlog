@@ -1,5 +1,7 @@
 // Bump this name when the shell files change.
-const CACHE = "foodlog-shell-v43";
+// The publish step rewrites CACHE and CACHE_PREFIX per copy (root, dev, or a pin).
+const CACHE = "foodlog-shell-v44";
+const CACHE_PREFIX = "foodlog-shell-";
 
 // Shell only. IndexedDB is not cached here.
 // iOS may drop this worker after a long stretch of not opening the app; the next online open reinstalls it.
@@ -8,6 +10,7 @@ const ASSETS = [
   "./index.html",
   "./css/app.css",
   "./js/app.js",
+  "./js/channel.js",
   "./js/db.js",
   "./js/dates.js",
   "./js/sync.js",
@@ -33,7 +36,13 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
-      await Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key)));
+      await Promise.all(
+        keys
+          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE)
+          .map((key) => caches.delete(key)),
+      );
+      // ponytail: the root worker's scope also covers /dev/ and /vX.Y.Z/.
+      // claim() can reload an open child tab once. The app stays at the root so installed icons keep working.
       await self.clients.claim();
     })(),
   );
@@ -42,8 +51,18 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.origin !== self.location.origin) return;
+  // Root scope contains the nested copies. Leave their URLs to their own workers.
+  if (isNestedChannel(url)) return;
   event.respondWith(networkFirst(event.request));
 });
+
+function isNestedChannel(url) {
+  let scopePath = new URL(self.registration.scope).pathname;
+  if (!scopePath.endsWith("/")) scopePath += "/";
+  if (!url.pathname.startsWith(scopePath)) return false;
+  const rest = url.pathname.slice(scopePath.length);
+  return rest === "dev" || rest.startsWith("dev/") || /^v\d+\.\d+\.\d+/.test(rest);
+}
 
 async function cacheShell(cache, path) {
   const response = await fetch(new Request(path, { cache: "reload" }));

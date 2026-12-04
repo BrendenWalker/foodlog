@@ -1,7 +1,9 @@
 # Example Swarm stack using an external / in-house Postgres.
-# Images publish to GHCR when a semver tag is pushed (same cadence as Pages):
+# Stable tags publish latest, X.Y, and the version. The dev branch publishes :dev.
+# Prerelease tags publish that version only.
 #   docker pull ghcr.io/brendenwalker/foodlog-sync:latest
 #   docker pull ghcr.io/brendenwalker/foodlog-sync:1.8.0
+#   docker pull ghcr.io/brendenwalker/foodlog-sync:dev
 #   docker stack deploy -c docker-stack.example.yml foodlog
 #
 # Terminate TLS at HAProxy/Traefik/Caddy on the proxy network; keep this

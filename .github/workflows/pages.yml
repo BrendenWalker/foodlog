@@ -2,6 +2,7 @@ name: Pages
 
 on:
   push:
+    branches: [dev]
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
@@ -24,36 +25,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/configure-pages@v6
-      - name: Stamp release tag
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Fetch main and dev
         run: |
-          python3 - <<'PY'
-          import os, pathlib, re, sys
-          tag = os.environ["GITHUB_REF_NAME"]
-          if not re.fullmatch(r"v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", tag):
-              sys.exit(f"refusing non-semver tag {tag}")
-          html = pathlib.Path("docs/index.html")
-          updated_html, n = re.subn(
-              r'(<span class="app-version">)[^<]*(</span>)',
-              rf'\g<1>{tag}\g<2>',
-              html.read_text(),
-              count=1)
-          if n != 1:
-              sys.exit("version label not found in docs/index.html")
-          html.write_text(updated_html)
-          sw = pathlib.Path("docs/sw.js")
-          updated, n = re.subn(
-              r'const CACHE = "[^"]*"',
-              f'const CACHE = "foodlog-{tag}"',
-              sw.read_text(),
-              count=1)
-          if n != 1:
-              sys.exit("cache name not found in docs/sw.js")
-          sw.write_text(updated)
-          PY
+          git fetch origin main --tags
+          git fetch origin dev || true
+      - uses: actions/configure-pages@v6
+      - name: Assemble site
+        run: |
+          python3 scripts/assemble_pages.py --self-check
+          python3 scripts/assemble_pages.py --repo . --output site
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: docs
+          path: site
           include-hidden-files: true
       - id: deployment
         uses: actions/deploy-pages@v5

@@ -1,6 +1,7 @@
+import { APP_ID } from "./channel.js";
 import { localDateKey, targetFor, targetRecordFor, todayKey } from "./dates.js";
 
-const DB_NAME = "foodlog";
+const DB_NAME = APP_ID;
 const DB_VERSION = 6;
 export const SCHEMA_VERSION = 5;
 export const SYNC_TABLES = Object.freeze([
@@ -17,7 +18,7 @@ export const SYNC_TABLES = Object.freeze([
 export const ACTIVE_ENERGY_MAX = 20000;
 export const CATEGORY_NAME_MAX = 40;
 const CATEGORY_ID_MAX = 80;
-const CATEGORIES_KEY = "foodlog.categories";
+const CATEGORIES_KEY = `${APP_ID}.categories`;
 
 export const DEFAULT_CATEGORIES = Object.freeze([
   Object.freeze({ id: "drink", label: "Drink", fixed: false }),
@@ -168,7 +169,16 @@ function openDb() {
       };
       request.onerror = () => {
         dbPromise = null;
-        reject(request.error);
+        const error = request.error;
+        if (error && error.name === "VersionError") {
+          const older = new Error(
+            "This version is older than the data on this phone. Open the current app. Your data was not changed.",
+          );
+          older.name = "VersionError";
+          reject(older);
+          return;
+        }
+        reject(error);
       };
     });
   }
@@ -503,7 +513,7 @@ export function gramsForKcal(baseCalories, baseServing, targetKcal) {
 
 // ponytail: same localStorage pocket as the meal distribution. Survives a closed phone.
 // Cleared when the meal is logged. Not part of the backup. Ceiling is 20 lines.
-const MEAL_DRAFT_KEY = "foodlog.mealDraft";
+const MEAL_DRAFT_KEY = `${APP_ID}.mealDraft`;
 export const MEAL_NAME_MAX = 120;
 export const MEAL_LINES_MAX = 20;
 
@@ -1280,7 +1290,7 @@ export const DEFAULT_DISTRIBUTION = Object.freeze({
   dinnerStart: 17 * 60,
 });
 
-const DISTRIBUTION_KEY = "foodlog.distribution";
+const DISTRIBUTION_KEY = `${APP_ID}.distribution`;
 
 function isPercent(value) {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100;

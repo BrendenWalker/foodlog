@@ -2611,5 +2611,8 @@ async function init() {
 
 init().catch((error) => {
   console.error(error);
-  $("screen-title").textContent = "Could not open saved data";
+  $("screen-title").textContent =
+    error && error.name === "VersionError"
+      ? "This version is older than the data on this phone"
+      : "Could not open saved data";
 });

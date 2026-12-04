@@ -1,3 +1,4 @@
+import { APP_ID } from "./channel.js";
 import {
   SCHEMA_VERSION,
   SYNC_TABLES,
@@ -23,7 +24,7 @@ import {
   withSilentWrites,
 } from "./db.js";
 
-const SYNC_KEY = "foodlog.sync";
+const SYNC_KEY = `${APP_ID}.sync`;
 
 function emptyCursors() {
   const cursors = {};
