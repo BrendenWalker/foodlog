@@ -34,19 +34,58 @@ A PWA cannot read HealthKit directly. You can still raise today’s budget with 
 
 `budget = sedentary base + Active Energy so far`
 
-- **Manual:** On Today, enter the Active Energy kcal from the Health app and Save. Clear the field and Save to remove it.
-- **Shortcut (replace, not stack):** Each run should send Health’s **cumulative** total for today. The app overwrites that day’s value, so running the Shortcut several times is safe.
+Each update should send Health’s **cumulative** total for today (replace, not stack). The day is overwritten, so running a Shortcut several times is safe.
 
-Example Shortcut:
+- **Manual:** On Today, enter the Active Energy kcal from the Health app and Save. Clear the field and Save to remove it.
+- **Shortcut → PWA URL:** Opens the site and writes into that browser’s storage.
+- **Shortcut → sync server:** Writes into your user partition; any device with Sync enabled picks it up on the next sync. Prefer this if you use a Home Screen app (avoids the Safari vs Home Screen storage split).
+
+When Active Energy is set for a day, calculated targets use the **sedentary** activity factor for that day’s base so you do not double-count lifestyle multipliers on top of Health.
+
+### Shortcut → PWA URL
 
 1. **Find Health Samples** → Active Energy (kcal), from the start of today through now (or Group By Day for today).
 2. **Open URL** → `https://brendenwalker.github.io/foodlog/?activeEnergy=VALUE` (insert the sample Value).
 
 Automations can run that after meals or when a workout ends.
 
-**Safari vs Home Screen:** Home Screen web apps keep **separate** storage from Safari. Shortcuts **Open URL** usually opens Safari, so the burn may land in a different container than the Home Screen icon. Use the in-app Active Energy field in the app you actually track with, or add the site to the Home Screen with “Open as Web App” off if you want the Shortcut URL alone to write into the same data.
+**Safari vs Home Screen:** Home Screen web apps keep **separate** storage from Safari. Shortcuts **Open URL** usually opens Safari, so the burn may land in a different container than the Home Screen icon. Use the sync-server Shortcut below, or the in-app field in the app you actually track with.
 
-When Active Energy is set for a day, calculated targets use the **sedentary** activity factor for that day’s base so you do not double-count lifestyle multipliers on top of Health.
+### Shortcut → sync server
+
+Requires Sync set up (HTTPS URL + your bearer token). Auth is a header only — do not put the token in the URL.
+
+Document shape (path id must match `dateKey`):
+
+```json
+{"dateKey":"2026-03-04","kcal":350,"updatedAt":1710000000000}
+```
+
+Example with curl (`dateKey` = today, `kcal` = cumulative Active Energy):
+
+```bash
+DATE=$(date +%F)
+KCAL=350
+TOKEN='your-bearer-token'
+HOST='https://sync.example.com'
+
+curl -sS -X PUT "$HOST/v1/activeEnergy/$DATE" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "{\"dateKey\":\"$DATE\",\"kcal\":$KCAL,\"updatedAt\":$(date +%s000)}"
+```
+
+Example Shortcut (Get Contents of URL, not Open URL):
+
+1. **Find Health Samples** → Active Energy (kcal) for today → keep the Value as `KCAL`.
+2. **Format Date** (Current Date) → custom `yyyy-MM-dd` → `DATE`.
+3. **Get Contents of URL**
+   - Method: `PUT`
+   - URL: `https://YOUR_SYNC_HOST/v1/activeEnergy/DATE` (insert `DATE`)
+   - Headers: `Authorization` = `Bearer YOUR_TOKEN`, `Content-Type` = `application/json`
+   - Request Body (JSON): `dateKey` = `DATE`, `kcal` = `KCAL`, `updatedAt` = current Unix time in milliseconds (or any positive number; the PWA stores the row as sent)
+
+After the PUT, open the PWA (or wait for its next sync). Today’s budget should include that burn once `activeEnergy` has been pulled.
 
 ## On this phone
 
