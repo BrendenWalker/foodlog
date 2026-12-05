@@ -12,7 +12,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
-  actions: read
+  actions: write
 
 concurrency:
   group: pages
@@ -38,6 +38,15 @@ jobs:
         run: |
           python3 scripts/assemble_pages.py --self-check
           python3 scripts/assemble_pages.py --repo . --output site
+      - name: Delete stale Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          ids=$(gh api --paginate "/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?name=github-pages" --jq '.artifacts[].id')
+          for id in $ids; do
+            gh api -X DELETE "/repos/${{ github.repository }}/actions/artifacts/$id"
+          done
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
