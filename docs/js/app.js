@@ -2,9 +2,12 @@ import { dateFromKey, targetRecordFor, todayKey } from "./dates.js";
 import {
   bindSyncLifecycle,
   downloadServerToLocal,
+  healthShortcutRunUrl,
+  loadHealthShortcutName,
   loadSyncConfig,
   noteLocalWrite,
   pendingCount,
+  saveHealthShortcutName,
   saveSyncConfig,
   syncEnabled,
   syncNow,
@@ -352,12 +355,29 @@ function paintActiveEnergyField(burnRow) {
   input.value = burnRow ? String(burnRow.kcal) : "";
 }
 
+function paintHealthShortcutLink() {
+  const wrap = $("health-shortcut-wrap");
+  const link = $("health-shortcut-link");
+  if (!wrap || !link) return;
+  const name = loadHealthShortcutName();
+  const href = healthShortcutRunUrl(name);
+  if (!href) {
+    wrap.hidden = true;
+    link.removeAttribute("href");
+    return;
+  }
+  link.href = href;
+  link.textContent = name;
+  wrap.hidden = false;
+}
+
 async function refreshStatus() {
   const dateKey = todayKey();
   const [entries, budget] = await Promise.all([getEntriesByDate(dateKey), loadTodayBudget()]);
   const consumed = entries.reduce((sum, entry) => sum + entry.calories, 0);
   paintStatus(consumed, budget.target, loadDistribution(), currentMinutes(), budget.burnInfo);
   paintActiveEnergyField(budget.burnRow);
+  paintHealthShortcutLink();
 }
 
 function kcalLabel(item) {
@@ -937,9 +957,11 @@ function renderSync() {
     $("sync-enabled").checked = cfg.enabled;
     $("sync-url").value = cfg.url;
     $("sync-secret").value = cfg.secret;
+    $("health-shortcut-name").value = loadHealthShortcutName();
     $("sync-saved").hidden = true;
     setError("sync-url-error", "");
     setError("sync-secret-error", "");
+    setError("health-shortcut-name-error", "");
     $("sync-msg").textContent = "";
   }
   paintSyncStatus();
@@ -950,6 +972,7 @@ function onSyncInput() {
   $("sync-msg").textContent = "";
   setError("sync-url-error", "");
   setError("sync-secret-error", "");
+  setError("health-shortcut-name-error", "");
 }
 
 function onSaveSync(event) {
@@ -957,6 +980,7 @@ function onSaveSync(event) {
   const enabled = $("sync-enabled").checked;
   const url = $("sync-url").value.trim().replace(/\/+$/, "");
   const secret = $("sync-secret").value;
+  const shortcutName = $("health-shortcut-name").value.trim();
   let bad = false;
   if (enabled && !/^https?:\/\//i.test(url)) {
     setError("sync-url-error", "Enter a full URL starting with http:// or https://.");
@@ -966,9 +990,15 @@ function onSaveSync(event) {
     setError("sync-secret-error", "Secret must be at least 4 characters.");
     bad = true;
   }
+  if (shortcutName && shortcutName.includes("://")) {
+    setError("health-shortcut-name-error", "Enter the Shortcut name only, not a URL.");
+    bad = true;
+  }
   if (bad) return;
   const prev = loadSyncConfig();
   saveSyncConfig({ ...prev, enabled, url, secret, lastError: "" });
+  saveHealthShortcutName(shortcutName);
+  paintHealthShortcutLink();
   $("sync-saved").hidden = false;
   $("sync-saved").textContent = "Saved.";
   paintSyncStatus();

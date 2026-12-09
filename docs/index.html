@@ -56,6 +56,9 @@
               <button type="submit" class="add-btn">Save</button>
             </div>
             <p class="hint">Sedentary base plus this number. Clear the field and save to remove. Shortcut: <code>?activeEnergy=350</code></p>
+            <p id="health-shortcut-wrap" class="hint" hidden>
+              <a id="health-shortcut-link">Sync Health Data</a>
+            </p>
             <p id="active-energy-error" class="error" hidden></p>
           </form>
         </details>
@@ -254,6 +257,20 @@
           <label for="sync-secret">Shared secret</label>
           <input id="sync-secret" type="password" autocomplete="off" placeholder="easy to type" enterkeyhint="done" />
           <p id="sync-secret-error" class="error" hidden></p>
+
+          <label for="health-shortcut-name">iPhone Shortcut for health info sync</label>
+          <input
+            id="health-shortcut-name"
+            type="text"
+            autocomplete="off"
+            placeholder="Sync Health"
+            enterkeyhint="done"
+          />
+          <p class="hint">
+            Optional Shortcut name on this phone. When set, Today shows a link that opens
+            <code>shortcuts://run-shortcut</code> so you can sync Health while unlocked (automations often cannot when the phone is locked). Enter the name only, not a URL.
+          </p>
+          <p id="health-shortcut-name-error" class="error" hidden></p>
 
           <button type="submit" class="wide">Save</button>
           <p id="sync-saved" class="hint" role="status" hidden></p>
