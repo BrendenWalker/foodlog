@@ -126,53 +126,116 @@ func DocID(table string, doc json.RawMessage) (string, error) {
 	return row.ID, nil
 }
 
+// PWA BODY_LIMITS.weightMin / weightMax (pounds).
+const weightLbMin = 70
+const weightLbMax = 700
+
 // NormalizePut fills path-derived fields before DocID checks.
-// For activeEnergy, dateKey may be omitted (taken from the URL id) and
+// For activeEnergy and weights, dateKey may be omitted (taken from the URL id) and
 // updatedAt defaults to now (Unix ms) when missing.
 func NormalizePut(table, id string, doc json.RawMessage, now func() int64) (json.RawMessage, error) {
 	if now == nil {
 		now = func() int64 { return time.Now().UnixMilli() }
 	}
-	if table != "activeEnergy" {
+	switch table {
+	case "activeEnergy":
+		return normalizeActiveEnergyPut(id, doc, now)
+	case "weights":
+		return normalizeWeightPut(id, doc, now)
+	default:
 		return doc, nil
 	}
+}
+
+func normalizeActiveEnergyPut(id string, doc json.RawMessage, now func() int64) (json.RawMessage, error) {
 	if !dateKeyPath.MatchString(id) {
 		return nil, fmt.Errorf("active energy id must be yyyy-MM-dd")
 	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(doc, &raw); err != nil {
-		return nil, fmt.Errorf("invalid json")
+	raw, err := parsePutObject(doc)
+	if err != nil {
+		return nil, err
 	}
 	kcalRaw, ok := raw["kcal"]
 	if !ok || string(kcalRaw) == "null" {
 		return nil, fmt.Errorf("active energy is missing kcal")
 	}
 	// Shortcuts/Health often send floats or Text; coerce and round to whole kcal.
-	var kcalNum float64
-	if err := json.Unmarshal(kcalRaw, &kcalNum); err != nil {
-		var kcalStr string
-		if err := json.Unmarshal(kcalRaw, &kcalStr); err != nil {
-			return nil, fmt.Errorf("active energy kcal must be a number")
-		}
-		kcalStr = strings.TrimSpace(kcalStr)
-		n, err := strconv.ParseFloat(kcalStr, 64)
-		if err != nil {
-			return nil, fmt.Errorf("active energy kcal must be a number")
-		}
-		kcalNum = n
-	}
-	if math.IsNaN(kcalNum) || math.IsInf(kcalNum, 0) {
-		return nil, fmt.Errorf("active energy kcal must be a number")
+	kcalNum, err := coerceJSONNumber(kcalRaw, "active energy kcal")
+	if err != nil {
+		return nil, err
 	}
 	raw["kcal"], _ = json.Marshal(int64(math.Round(kcalNum)))
+	if err := stampDateKeyUpdatedAt(raw, id, now, "active energy"); err != nil {
+		return nil, err
+	}
+	return json.Marshal(raw)
+}
+
+func normalizeWeightPut(id string, doc json.RawMessage, now func() int64) (json.RawMessage, error) {
+	if !dateKeyPath.MatchString(id) {
+		return nil, fmt.Errorf("weight id must be yyyy-MM-dd")
+	}
+	raw, err := parsePutObject(doc)
+	if err != nil {
+		return nil, err
+	}
+	poundsRaw, ok := raw["pounds"]
+	if !ok || string(poundsRaw) == "null" {
+		return nil, fmt.Errorf("weight is missing pounds")
+	}
+	// Shortcuts/Health often send floats or Text; coerce and round to 0.1 lb.
+	poundsNum, err := coerceJSONNumber(poundsRaw, "weight pounds")
+	if err != nil {
+		return nil, err
+	}
+	rounded := math.Round(poundsNum*10) / 10
+	if rounded < weightLbMin || rounded > weightLbMax {
+		return nil, fmt.Errorf("weight pounds must be between %d and %d", weightLbMin, weightLbMax)
+	}
+	raw["pounds"], _ = json.Marshal(rounded)
+	if err := stampDateKeyUpdatedAt(raw, id, now, "weight"); err != nil {
+		return nil, err
+	}
+	return json.Marshal(raw)
+}
+
+func parsePutObject(doc json.RawMessage) (map[string]json.RawMessage, error) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(doc, &raw); err != nil {
+		return nil, fmt.Errorf("invalid json")
+	}
+	return raw, nil
+}
+
+func coerceJSONNumber(raw json.RawMessage, label string) (float64, error) {
+	var num float64
+	if err := json.Unmarshal(raw, &num); err != nil {
+		var asStr string
+		if err := json.Unmarshal(raw, &asStr); err != nil {
+			return 0, fmt.Errorf("%s must be a number", label)
+		}
+		asStr = strings.TrimSpace(asStr)
+		n, err := strconv.ParseFloat(asStr, 64)
+		if err != nil {
+			return 0, fmt.Errorf("%s must be a number", label)
+		}
+		num = n
+	}
+	if math.IsNaN(num) || math.IsInf(num, 0) {
+		return 0, fmt.Errorf("%s must be a number", label)
+	}
+	return num, nil
+}
+
+func stampDateKeyUpdatedAt(raw map[string]json.RawMessage, id string, now func() int64, label string) error {
 	if dateRaw, ok := raw["dateKey"]; ok && string(dateRaw) != "null" {
 		var dateKey string
 		if err := json.Unmarshal(dateRaw, &dateKey); err != nil {
-			return nil, fmt.Errorf("active energy dateKey must be a string")
+			return fmt.Errorf("%s dateKey must be a string", label)
 		}
 		dateKey = strings.TrimSpace(dateKey)
 		if dateKey != "" && dateKey != id {
-			return nil, fmt.Errorf("id mismatch")
+			return fmt.Errorf("id mismatch")
 		}
 	}
 	raw["dateKey"], _ = json.Marshal(id)
@@ -184,9 +247,5 @@ func NormalizePut(table, id string, doc json.RawMessage, now func() int64) (json
 			raw["updatedAt"], _ = json.Marshal(now())
 		}
 	}
-	out, err := json.Marshal(raw)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
+	return nil
 }
