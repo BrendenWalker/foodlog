@@ -25,11 +25,38 @@ import {
 } from "./db.js";
 
 const SYNC_KEY = `${APP_ID}.sync`;
+const HEALTH_SHORTCUT_KEY = `${APP_ID}.healthShortcutName`;
 
 function emptyCursors() {
   const cursors = {};
   for (const table of SYNC_TABLES) cursors[table] = 0;
   return cursors;
+}
+
+// Optional Shortcuts app name for an unlocked-phone Health sync tap from the PWA.
+export function loadHealthShortcutName() {
+  try {
+    if (typeof localStorage === "undefined") return "";
+    const raw = localStorage.getItem(HEALTH_SHORTCUT_KEY);
+    return typeof raw === "string" ? raw.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveHealthShortcutName(raw) {
+  const name = typeof raw === "string" ? raw.trim() : "";
+  if (typeof localStorage === "undefined") return name;
+  if (!name) localStorage.removeItem(HEALTH_SHORTCUT_KEY);
+  else localStorage.setItem(HEALTH_SHORTCUT_KEY, name);
+  return name;
+}
+
+// Name only — never accept a pasted URL (keeps href on the shortcuts:// scheme).
+export function healthShortcutRunUrl(name) {
+  const clean = typeof name === "string" ? name.trim() : "";
+  if (!clean || clean.includes("://")) return null;
+  return `shortcuts://run-shortcut?name=${encodeURIComponent(clean)}`;
 }
 
 export function loadSyncConfig() {
@@ -313,3 +340,17 @@ export function bindSyncLifecycle(onStatus) {
   });
   return ping;
 }
+
+function assertHealthShortcut(condition, message) {
+  if (!condition) throw new Error(`healthShortcut: ${message}`);
+}
+
+function selfCheckHealthShortcut() {
+  assertHealthShortcut(healthShortcutRunUrl("Sync Health") === "shortcuts://run-shortcut?name=Sync%20Health", "encode spaces");
+  assertHealthShortcut(healthShortcutRunUrl("  Sync Health  ") === "shortcuts://run-shortcut?name=Sync%20Health", "trim name");
+  assertHealthShortcut(healthShortcutRunUrl("") === null, "empty name");
+  assertHealthShortcut(healthShortcutRunUrl("shortcuts://run-shortcut?name=X") === null, "reject full URL");
+  assertHealthShortcut(healthShortcutRunUrl("https://example.com") === null, "reject https");
+}
+
+selfCheckHealthShortcut();

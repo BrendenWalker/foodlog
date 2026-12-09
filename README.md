@@ -51,6 +51,8 @@ The shortcut has to use the same path you installed. A pin is `/v1.2.3/`, and de
 
 Automations can run that after meals or when a workout ends.
 
+**Locked phone:** iOS often blocks Health access for background automations while the device is locked. In **Settings → Sync Settings**, set **iPhone Shortcut for health info sync** to your Shortcut’s name. Today then shows a link that opens `shortcuts://run-shortcut` so you can run the sync while unlocked.
+
 **Safari vs Home Screen:** Home Screen web apps keep **separate** storage from Safari. Shortcuts **Open URL** usually opens Safari, so the burn may land in a different container than the Home Screen icon. Use the sync-server Shortcut below, or the in-app field in the app you actually track with.
 
 ### Shortcut → sync server
