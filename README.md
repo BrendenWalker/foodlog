@@ -4,6 +4,8 @@ A small calorie tracker you can install on an iPhone. It works offline and keeps
 
 **[Install Calorie Tracker](https://brendenwalker.github.io/foodlog/)**
 
+Contributing, branches, and releases: [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Add to your Home Screen
 
 1. Open the link above in **Safari**.

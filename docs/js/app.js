@@ -820,7 +820,7 @@ function resolveCalculated(profile, adjust) {
     offset: baseline.adjustKcal,
     adjustOn: baseline.adjustOn,
     today: todayKey(),
-    floor: calorieFloor(profile.sex),
+    floor: calorieFloor(),
   });
 }
 
@@ -844,7 +844,7 @@ function paintPreview() {
     return;
   }
   const result = resolveCalculated(profile.value, readAdjust());
-  const floor = calorieFloor(profile.value.sex);
+  const floor = calorieFloor();
   preview.textContent = `Eat ${formatNum(result.calories)} kcal / day`;
   preview.classList.remove("is-current");
   hint.hidden = false;
@@ -918,7 +918,7 @@ async function refreshCalculatedTargetIfNeeded() {
       offset: offset.adjustKcal,
       adjustOn: offset.adjustOn,
       today: todayKey(),
-      floor: calorieFloor(profile.sex),
+      floor: calorieFloor(),
     });
     if (result.blocked) return;
     if (
