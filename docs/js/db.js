@@ -1000,7 +1000,7 @@ export function sedentaryBaseCalories(record, trendLb = null) {
   const formula = dailyTargetCalories({ ...profile, activity: "sedentary", weightLb: trendLb });
   const held = targetAdjust(record) === "off" ? 0 : targetOffset(record).adjustKcal;
   let calories = formula + held;
-  const floor = calorieFloor(profile.sex);
+  const floor = calorieFloor();
   if (calories < floor) calories = floor;
   return calories;
 }
@@ -1083,8 +1083,9 @@ export function dailyTargetCalories({ sex, age, heightIn, weightLb, lbPerWeek, a
   return Math.round(bmr * factor - lbPerWeek * 500);
 }
 
-export function calorieFloor(sex) {
-  return sex === "male" ? 1500 : 1200;
+// Calculated targets and trend steps do not go under this.
+export function calorieFloor() {
+  return 1000;
 }
 
 const TREND_BAND = 0.1;
@@ -2320,8 +2321,9 @@ function selfCheckCategories() {
 }
 
 function selfCheckTrendAdjust() {
+  assertImport(calorieFloor() === 1000, "calorie floor");
   const today = "2026-11-28";
-  const floor = 1500;
+  const floor = 1500; // fixture for the clamp math below, not calorieFloor()
   const off = applyTrendAdjust({
     formula: 1800,
     goal: 1,
