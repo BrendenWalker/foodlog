@@ -338,6 +338,9 @@ function paintStatus(consumed, target, distribution, minutes, burnInfo = null) {
 }
 
 async function loadTodayBudget() {
+  // Settings applies a due trend step in the preview. Today reads the stored target,
+  // which previously picked that step up only when a weigh-in was saved.
+  await refreshCalculatedTargetIfNeeded();
   const dateKey = todayKey();
   const [targets, burnRow, logs] = await Promise.all([getTargets(), getActiveEnergy(dateKey), getAllWeights()]);
   const series = trendSeries(logs);
