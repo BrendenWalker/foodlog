@@ -17,7 +17,7 @@ git checkout -b feature/short-topic origin/dev
 
 Open the pull request against `dev`. Keep it to one topic. Say why the change is needed.
 
-When `dev` is ready for the stable line, open a pull request from `dev` into `main`.
+When `dev` is ready for the stable line, open a pull request from `dev` into `main`. Leave `dev` in place. This repository deletes head branches after a merge. The `keep dev` ruleset blocks deletion of `dev`, including that automatic delete. Merge the release pull request without deleting `dev`.
 
 `main` and `dev` both take changes through pull requests.
 
