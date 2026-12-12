@@ -25,7 +25,7 @@ After that first open, tracking works without a network connection.
 - **Categories** — Organize foods; mark a category Fixed amount so those foods always log at their saved size.
 - **Calorie target** — Manual daily target, or calculated from profile, activity, and desired weekly loss (Mifflin–St Jeor), with optional trend-based stepping.
 - **Meal distribution** — Split the day into breakfast, lunch, and dinner percentages and start times for pacing on Today.
-- **Weight** — Log weigh-ins, see 7- and 30-day rates and a trend chart, and track target-weight goals.
+- **Weight** — Log weigh-ins (manual or Shortcut → sync from Apple Health Body Mass), see 7- and 30-day rates and a trend chart, and track target-weight goals.
 - **Import / Export** — Download or restore a JSON backup of foods, meals, entries, targets, weights, goals, active energy, categories, and distribution.
 - **Offline PWA** — Installable shell that works without a network after the first load; data stays on the device.
 - **Sync Settings** — Optional link to a small sync server so phone and desktop stay aligned, including an offline change queue.
@@ -52,6 +52,8 @@ When Active Energy is set for a day, calculated targets use the **sedentary** ac
 The shortcut has to use the same path you installed. A pin is `/v1.2.3/`, and dev is `/dev/`. The root URL above is the stable app.
 
 Automations can run that after meals or when a workout ends.
+
+**Locked phone:** iOS often blocks Health access for background automations while the device is locked. In **Settings → Sync Settings**, set **iPhone Shortcut for health info sync** to your Shortcut’s name. Today then shows a link that opens `shortcuts://run-shortcut` so you can run the sync while unlocked.
 
 **Safari vs Home Screen:** Home Screen web apps keep **separate** storage from Safari. Shortcuts **Open URL** usually opens Safari, so the burn may land in a different container than the Home Screen icon. Use the sync-server Shortcut below, or the in-app field in the app you actually track with.
 
@@ -95,6 +97,60 @@ If you use Format Date → Custom instead of ISO 8601, the token case matters: `
 A successful PUT returns HTTP 200 with `{"ok":true}`. Open the PWA (or wait for its next sync); Today’s budget should include that burn once `activeEnergy` has been pulled.
 
 If something still fails: confirm Request Body is **JSON** (not Form) and `kcal` is a **Number**; re-test with the curl above; or set `FOODLOG_DEBUG=1` on the sync service (logs method/path/status/body preview, never the bearer token).
+
+## Weight from Apple Health
+
+A PWA cannot read HealthKit directly. Weigh-ins still sync the same way as Active Energy when you use the sync server.
+
+Foodlog stores **pounds** (70–700, one decimal). Prefer Health samples in lb, or convert in the Shortcut before the PUT — sending kg as `pounds` will silently skew trends.
+
+Each update **replaces** that day’s weigh-in (one row per `dateKey`). Running the Shortcut again for the same day is safe.
+
+- **Manual:** Weight tab → enter pounds and Save.
+- **Shortcut → sync server:** Writes into your user partition; any device with Sync enabled picks it up on the next sync. Prefer this over Open URL (same Safari vs Home Screen storage split as Active Energy).
+
+When calculated targets are on, the sedentary base uses the weigh-in **trend** for Mifflin–St Jeor, so Health weigh-ins keep that base current as you lose weight.
+
+### Shortcut → sync server
+
+Requires Sync set up (HTTPS URL + your bearer token). Auth is a header only — do not put the token in the URL.
+
+`PUT /v1/weights/{date}` — the date is only in the URL. Body needs **`pounds`**; the server fills `dateKey` from the path and `updatedAt` with the current time.
+
+```json
+{"pounds":180.2}
+```
+
+Example with curl:
+
+```bash
+DATE=$(date +%F)
+POUNDS=180.2
+TOKEN='your-bearer-token'
+HOST='https://sync.example.com'
+
+curl -sS -X PUT "$HOST/v1/weights/$DATE" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "{\"pounds\":$POUNDS}"
+```
+
+Example Shortcut (**Get Contents of URL**, not Open URL):
+
+1. **Find Health Samples** → Body Mass for today (or the latest sample). Use **lb** if Health offers a unit. Remember the sample **Value** (a Number) — call it `POUNDS`.
+2. **Format Date** → Current Date → Date Format **ISO 8601** → Time Format **None**. Remember that Text as `DATE` (must be `yyyy-MM-dd`, e.g. `2026-12-09`). Same Format Date caveats as Active Energy (`dd` not `DD`).
+3. **Get Contents of URL**
+   - **URL** (URL): `https://YOUR_SYNC_HOST/v1/weights/` then insert the `DATE` Magic Variable so the path ends with today’s `yyyy-MM-dd` (example: `https://sync.example.com/v1/weights/2026-12-09`).
+   - **Method**: `PUT`
+   - **Headers**: only `Authorization` → Text `Bearer YOUR_TOKEN` (one space after `Bearer`). Do **not** leave blank/extra header rows.
+   - **Request Body**: JSON — one dictionary entry:
+     - `pounds` → **Number** → insert `POUNDS` (Health Value in lb)
+
+Automations can run that when a new Body Mass sample is logged, or on a morning schedule after you weigh in.
+
+A successful PUT returns HTTP 200 with `{"ok":true}`. Open the PWA (or wait for its next sync); the Weight tab should show that day’s weigh-in once `weights` has been pulled.
+
+If something still fails: confirm Request Body is **JSON** (not Form) and `pounds` is a **Number** in lb; re-test with the curl above; or set `FOODLOG_DEBUG=1` on the sync service.
 
 ## On this phone
 
