@@ -7,6 +7,6 @@ alwaysApply: true
 
 Follow `ai/contributing.md`.
 
-Branch from `dev` and open pull requests against `dev`. Promote to `main` with a pull request. Tag `vX.Y.Z` from `main` only when the user asks to publish.
+Branch from `dev` and open pull requests against `dev`. Promote to `main` with a pull request and leave `dev` in place. Tag `vX.Y.Z` from `main` only when the user asks to publish.
 
 Leave `APP_ID` in `docs/js/channel.js` as `foodlog`.

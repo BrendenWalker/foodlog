@@ -28,6 +28,8 @@ A merge to `dev` publishes https://brendenwalker.github.io/foodlog/dev/. A merge
 
 A merge to `main` does not publish the site and does not move the `latest` image. Promote `dev` to `main` with a pull request when the user asks for the stable line.
 
+Leave `dev` in place. This repository deletes head branches after a merge, and a pull request has no opt-out. The `keep dev` ruleset blocks deletion of `dev`, including that automatic delete. Merge the release pull request without `--delete-branch`. If `dev` is missing after the merge, push the pre-merge `dev` commit back to `refs/heads/dev` before doing anything else.
+
 ## Checks
 
 No GitHub status check is required on pull requests. Do not add Pages or the image build as a required check. Pages does not run on pull requests. The image build runs only when the pull request touches `server/` or `.github/workflows/ghcr.yml`.
