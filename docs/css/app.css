@@ -437,7 +437,8 @@ legend {
 
 .choice-row,
 .rate-row,
-.adjust-row {
+.adjust-row,
+.scale-row {
   display: grid;
   gap: 8px;
 }
@@ -450,7 +451,12 @@ legend {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.adjust-row .choice {
+.scale-row {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.adjust-row .choice,
+.scale-row .choice {
   min-width: 0;
   font-size: 0.95rem;
 }

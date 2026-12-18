@@ -30,6 +30,7 @@ import {
   deleteFood,
   deleteWeight,
   deleteWeightGoal,
+  burnScale,
   effectiveDailyTarget,
   ensureDefaultTarget,
   exportAll,
@@ -72,6 +73,7 @@ import {
   saveWeight,
   saveWeightGoal,
   scaleServing,
+  scaledActiveEnergy,
   sedentaryBaseCalories,
   servingText,
   setActiveEnergy,
@@ -271,7 +273,9 @@ function paintStatus(consumed, target, distribution, minutes, burnInfo = null) {
 
   const burnLine =
     burnInfo && Number.isInteger(burnInfo.base) && Number.isInteger(burnInfo.burn)
-      ? `${formatNum(burnInfo.base)} + ${formatNum(burnInfo.burn)} active`
+      ? `${formatNum(burnInfo.base)} + ${formatNum(burnInfo.burn)} active${
+          burnInfo.scale === 25 || burnInfo.scale === 50 || burnInfo.scale === 75 ? ` (${burnInfo.scale}%)` : ""
+        }`
       : null;
 
   const setExtra = (lines) => {
@@ -348,7 +352,9 @@ async function loadTodayBudget() {
   const record = targetRecordFor(dateKey, targets);
   const target = effectiveDailyTarget(dateKey, targets, burnRow, trendLb);
   const base = burnRow ? sedentaryBaseCalories(record, trendLb) : null;
-  const burnInfo = burnRow && base != null ? { base, burn: burnRow.kcal } : null;
+  const scale = burnScale(record);
+  const burnInfo =
+    burnRow && base != null ? { base, burn: scaledActiveEnergy(burnRow.kcal, scale), scale } : null;
   return { dateKey, targets, burnRow, target, burnInfo };
 }
 
@@ -758,6 +764,10 @@ function fillTargetForm(record) {
   for (const input of $("target-form").querySelectorAll('input[name="adjust-target"]')) {
     input.checked = input.value === adjust;
   }
+  const scale = String(burnScale(record));
+  for (const input of $("target-form").querySelectorAll('input[name="burn-scale"]')) {
+    input.checked = input.value === scale;
+  }
 }
 
 function trendWeightOk(trendLb) {
@@ -767,6 +777,11 @@ function trendWeightOk(trendLb) {
 function readAdjust() {
   const value = checkedValue("adjust-target");
   return value === "7" || value === "30" ? value : "off";
+}
+
+function readBurnScale() {
+  const value = Number(checkedValue("burn-scale"));
+  return value === 25 || value === 50 || value === 75 ? value : 100;
 }
 
 function rememberWeights(logs) {
@@ -802,13 +817,14 @@ function adjustBaseline(profile, adjust) {
   return targetOffset(settingsTarget);
 }
 
-function profileWithAdjust(profile, result) {
+function profileWithAdjust(profile, result, scale) {
   const saved = { ...profile };
   if (result.adjust === "7" || result.adjust === "30") {
     saved.adjust = result.adjust;
     saved.adjustKcal = result.adjustKcal;
     if (result.adjustOn) saved.adjustOn = result.adjustOn;
   }
+  if (scale === 25 || scale === 50 || scale === 75) saved.burnScale = scale;
   return saved;
 }
 
@@ -932,7 +948,7 @@ async function refreshCalculatedTargetIfNeeded() {
     ) {
       return;
     }
-    await setTarget(todayKey(), result.calories, profileWithAdjust(profile, result), "calculated");
+    await setTarget(todayKey(), result.calories, profileWithAdjust(profile, result, burnScale(current)), "calculated");
   } catch (error) {
     console.error(error);
   }
@@ -1629,7 +1645,7 @@ async function onSaveTarget(event) {
   }
   const result = resolveCalculated(profile.value, readAdjust());
   if (result.blocked) return;
-  const savedProfile = profileWithAdjust(profile.value, result);
+  const savedProfile = profileWithAdjust(profile.value, result, readBurnScale());
   await setTarget(todayKey(), result.calories, savedProfile, "calculated");
   settingsTarget = { effectiveDate: todayKey(), calories: result.calories, mode: "calculated", ...savedProfile };
   settingsTried = false;

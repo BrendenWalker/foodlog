@@ -1,6 +1,6 @@
 // Bump this name when the shell files change.
 // The publish step rewrites CACHE and CACHE_PREFIX per copy (root, dev, or a pin).
-const CACHE = "foodlog-shell-v44";
+const CACHE = "foodlog-shell-v45";
 const CACHE_PREFIX = "foodlog-shell-";
 
 // Shell only. IndexedDB is not cached here.
