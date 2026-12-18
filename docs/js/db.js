@@ -1005,13 +1005,26 @@ export function sedentaryBaseCalories(record, trendLb = null) {
   return calories;
 }
 
-// When a day has an activeEnergy row, budget is sedentary base + that kcal. Otherwise the normal target.
+// Missing, manual, or 100% keeps the full burn. 25, 50, and 75 are the only stored cuts.
+export function burnScale(record) {
+  if (!record || targetMode(record) !== "calculated") return 100;
+  const scale = record.burnScale;
+  return scale === 25 || scale === 50 || scale === 75 ? scale : 100;
+}
+
+export function scaledActiveEnergy(kcal, scale) {
+  const factor = scale === 25 || scale === 50 || scale === 75 ? scale : 100;
+  return Math.round((kcal * factor) / 100);
+}
+
+// When a day has an activeEnergy row, budget is sedentary base + scaled burn. Otherwise the normal target.
 export function effectiveDailyTarget(dateKey, targets, activeEnergyRow, trendLb = null) {
   const burnRow = activeEnergyRow && activeEnergyRow.dateKey === dateKey ? activeEnergyRow : null;
   if (!burnRow) return targetFor(dateKey, targets);
-  const base = sedentaryBaseCalories(targetRecordFor(dateKey, targets), trendLb);
+  const record = targetRecordFor(dateKey, targets);
+  const base = sedentaryBaseCalories(record, trendLb);
   if (base == null) return null;
-  return base + burnRow.kcal;
+  return base + scaledActiveEnergy(burnRow.kcal, burnScale(record));
 }
 
 export function getAllWeightGoals() {
@@ -1184,6 +1197,9 @@ export function setTarget(effectiveDate, calories, profile = null, mode = "manua
       record.adjust = profile.adjust;
       record.adjustKcal = Number.isInteger(profile.adjustKcal) ? profile.adjustKcal : 0;
       if (isDateKey(profile.adjustOn)) record.adjustOn = profile.adjustOn;
+    }
+    if (profile.burnScale === 25 || profile.burnScale === 50 || profile.burnScale === 75) {
+      record.burnScale = profile.burnScale;
     }
   }
   return openDb().then((db) => {
@@ -1478,6 +1494,8 @@ function copyTarget(raw, index) {
   };
   const adjust = copyAdjust(raw, index);
   if (adjust) Object.assign(saved, adjust);
+  const scale = copyBurnScale(raw, index);
+  if (scale != null) saved.burnScale = scale;
   return saved;
 }
 
@@ -1499,6 +1517,14 @@ function copyAdjust(raw, index) {
     extra.adjustOn = raw.adjustOn;
   }
   return extra;
+}
+
+function copyBurnScale(raw, index) {
+  if (raw.burnScale == null) return null;
+  if (raw.burnScale !== 25 && raw.burnScale !== 50 && raw.burnScale !== 75 && raw.burnScale !== 100) {
+    fail(`Calorie target ${index} has an invalid active energy scaling factor.`);
+  }
+  return raw.burnScale === 100 ? null : raw.burnScale;
 }
 
 function copyWeight(raw, index) {
@@ -2010,6 +2036,30 @@ function selfCheckImport() {
   assertImport(adjustedImport.targets[0].adjust === "30", "import keeps adjust window");
   assertImport(adjustedImport.targets[0].adjustKcal === -150, "import keeps calorie offset");
   assertImport(adjustedImport.targets[0].adjustOn === "2026-11-01", "import keeps adjust date");
+  const scaleBackup = (burnScale) => ({
+    schemaVersion: 4,
+    foods: [],
+    entries: [],
+    targets: [
+      {
+        effectiveDate: "2026-01-01",
+        calories: 1800,
+        mode: "calculated",
+        sex: "male",
+        age: 40,
+        heightIn: 72,
+        lbPerWeek: 1,
+        activity: "sedentary",
+        burnScale,
+      },
+    ],
+    weights: [],
+    foodComponents: [],
+    weightGoals: [],
+  });
+  assertImport(validateImport(scaleBackup(50)).targets[0].burnScale === 50, "import keeps active energy scaling factor");
+  assertImport(validateImport(scaleBackup(100)).targets[0].burnScale == null, "import omits a 100 percent scaling factor");
+  assertImportFails(() => validateImport(scaleBackup(40)), "scaling factor");
   assertImportFails(
     () =>
       validateImport({
@@ -2476,6 +2526,22 @@ function selfCheckTrendAdjust() {
       sedentaryOnly + 400,
     "effective target is sedentary base plus burn",
   );
+  const halfTarget = { ...activeTarget, burnScale: 50 };
+  assertImport(burnScale(halfTarget) === 50, "stored scaling factor");
+  assertImport(burnScale(activeTarget) === 100, "missing scaling factor is full burn");
+  assertImport(burnScale({ ...manualTarget, burnScale: 50 }) === 100, "manual target does not scale burn");
+  assertImport(
+    effectiveDailyTarget("2026-03-01", [halfTarget], { dateKey: "2026-03-01", kcal: 500, updatedAt: 1 }, 200) ===
+      sedentaryOnly + 250,
+    "50 percent scaling adds half the active energy",
+  );
+  assertImport(
+    effectiveDailyTarget("2026-03-01", [{ ...manualTarget, burnScale: 50 }], { dateKey: "2026-03-01", kcal: 500, updatedAt: 1 }) ===
+      2500,
+    "manual burn stays whole even if a scaling factor is present",
+  );
+  assertImport(scaledActiveEnergy(501, 50) === 251, "odd burn rounds to the nearest kcal");
+  assertImport(scaledActiveEnergy(1, 25) === 0, "a small burn can round away");
 }
 
 selfCheckImport();

@@ -342,6 +342,17 @@
               </div>
             </fieldset>
 
+            <fieldset>
+              <legend>Active energy scaling factor</legend>
+              <div class="scale-row">
+                <label class="choice"><input type="radio" name="burn-scale" value="25" />25%</label>
+                <label class="choice"><input type="radio" name="burn-scale" value="50" />50%</label>
+                <label class="choice"><input type="radio" name="burn-scale" value="75" />75%</label>
+                <label class="choice"><input type="radio" name="burn-scale" value="100" checked />100%</label>
+              </div>
+            </fieldset>
+            <p class="hint">500 kcal of active energy at 50% adds 250 kcal to the daily budget.</p>
+
             <p id="target-preview"></p>
             <p id="target-hint" class="hint" hidden>Uses your current weight trend. Mifflin–St Jeor times activity level, minus 500 kcal for each pound per week.</p>
             <p id="target-error" class="error" hidden></p>
