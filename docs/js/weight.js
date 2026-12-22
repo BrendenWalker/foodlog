@@ -100,8 +100,25 @@ export function goalProgress(series, targetPounds) {
   };
 }
 
-// Progress tab: reached goals (achieved or relapsed) plus the next pending
-// milestone for weight loss. Highest pounds first; further pending goals stay hidden.
+// Days until the trend reaches targetPounds at the recent rate.
+// Prefer the 30-day window; fall back to 7 days. Null when the rate is
+// missing, near zero, or moving away from the goal.
+export function daysToGoal(series, targetPounds) {
+  if (!series.length || typeof targetPounds !== "number" || !Number.isFinite(targetPounds)) {
+    return null;
+  }
+  const last = series[series.length - 1];
+  const losing = targetPounds < last.trend;
+  const remaining = losing ? last.trend - targetPounds : targetPounds - last.trend;
+  if (!(remaining > 0)) return null;
+  const rate = weeklyRate(series, 30) ?? weeklyRate(series, 7);
+  if (rate == null || !Number.isFinite(rate) || Math.abs(rate) < 1e-9) return null;
+  if (losing ? rate <= 0 : rate >= 0) return null;
+  return Math.ceil(remaining / (Math.abs(rate) / 7));
+}
+
+// Progress tab: next pending milestone first, then reached goals (achieved or
+// relapsed). Further pending goals stay hidden.
 export function progressGoals(goals, series) {
   const sorted = [...goals].sort((a, b) =>
     a.pounds !== b.pounds ? b.pounds - a.pounds : a.id < b.id ? -1 : 1,
@@ -117,7 +134,7 @@ export function progressGoals(goals, series) {
       includePending = false;
     }
   }
-  return visible;
+  return visible.reverse();
 }
 
 function assert(condition, message) {
@@ -234,8 +251,8 @@ function selfCheck() {
   );
   // trends: 200, 190 — 190 achieved, 180 next, 170 hidden
   assert(
-    progressGoals(ladder, reach).map((goal) => goal.pounds).join() === "190,180",
-    "mid-ladder shows reached plus next pending",
+    progressGoals(ladder, reach).map((goal) => goal.pounds).join() === "180,190",
+    "mid-ladder shows next pending then reached",
   );
   const done = trendSeries([
     { dateKey: "2026-01-01", pounds: 200 },
@@ -244,13 +261,29 @@ function selfCheck() {
   ]);
   // trends: 200, 180, 162 — all three targets reached
   assert(
-    progressGoals(ladder, done).map((goal) => goal.pounds).join() === "190,180,170",
-    "all reached lists high to low",
+    progressGoals(ladder, done).map((goal) => goal.pounds).join() === "170,180,190",
+    "all reached lists low to high",
   );
   assert(
-    progressGoals(ladder, bounce).map((goal) => goal.pounds).join() === "190,180",
-    "relapsed still counts as reached; next pending follows",
+    progressGoals(ladder, bounce).map((goal) => goal.pounds).join() === "180,190",
+    "relapsed still counts as reached; next pending is first",
   );
+
+  // trends 200 → 199 over 30 days; 1 lb remaining at 1/30 lb/day → 30 days
+  assert(daysToGoal(month, 198) === 30, "thirty-day loss projects remaining days");
+  assert(daysToGoal(week, 198) === 7, "falls back to the seven-day rate");
+  assert(daysToGoal(trendSeries([{ dateKey: "2026-10-08", pounds: 200 }]), 180) === null, "one weigh-in has no estimate");
+  assert(daysToGoal([], 180) === null, "empty series has no estimate");
+  const rising = trendSeries([
+    { dateKey: "2026-10-01", pounds: 200 },
+    { dateKey: "2026-10-08", pounds: 210 },
+  ]);
+  assert(daysToGoal(rising, 190) === null, "gain away from a loss goal has no estimate");
+  const flat = trendSeries([
+    { dateKey: "2026-10-01", pounds: 200 },
+    { dateKey: "2026-10-08", pounds: 200 },
+  ]);
+  assert(daysToGoal(flat, 190) === null, "flat rate has no estimate");
 }
 
 selfCheck();

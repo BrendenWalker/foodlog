@@ -18,6 +18,7 @@
     <div class="app-chrome">
       <header class="topbar">
         <button type="button" id="back-btn" class="back-btn" hidden>Back</button>
+        <span id="screen-icon" class="screen-icon" aria-hidden="true"></span>
         <h1 id="screen-title">Today</h1>
         <span class="app-version">v1.2.0</span>
       </header>
@@ -115,6 +116,10 @@
         </div>
 
         <div id="weight-panel-progress" role="tabpanel" aria-labelledby="weight-tab-progress">
+          <div class="weight-trend">
+            <p id="weight-trend" class="weight-rate">—</p>
+            <p class="hint">Trend</p>
+          </div>
           <div class="weight-stats">
             <div>
               <p id="weight-week" class="weight-rate">—</p>
