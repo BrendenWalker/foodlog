@@ -1110,8 +1110,10 @@ function daysBetween(earlier, later) {
   return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
 }
 
-// One kcal offset on top of the Mifflin target. Outside ±0.1 lb/week, step once
-// by 500 kcal per lb/week, then wait out the window. No rate yet keeps the formula.
+// One kcal offset on top of the Mifflin target. Outside ±0.1 lb/week, set the
+// offset to 500 kcal per lb/week of the current miss, then wait out the window.
+// A later window replaces that offset; it does not add another step on top.
+// No rate yet keeps the formula.
 export function applyTrendAdjust({ formula, goal, rate, adjust, offset = 0, adjustOn = null, today, floor }) {
   const mode = adjust === "7" || adjust === "30" ? adjust : "off";
   const windowDays = mode === "7" ? 7 : mode === "30" ? 30 : 0;
@@ -1131,7 +1133,7 @@ export function applyTrendAdjust({ formula, goal, rate, adjust, offset = 0, adju
   const elapsed = nextOn == null ? null : daysBetween(nextOn, today);
   const cooled = nextOn == null || (elapsed != null && elapsed >= windowDays);
   if (Math.abs(rate - goal) > TREND_BAND + 1e-9 && cooled) {
-    held += Math.round((rate - goal) * 500);
+    held = Math.round((rate - goal) * 500);
     nextOn = today;
   }
   let calories = formula + held;
@@ -2475,10 +2477,50 @@ function selfCheckTrendAdjust() {
     today,
     floor,
   });
-  assertImport(stepped.calories === 2400 && stepped.adjustKcal === 400 && stepped.adjustOn === today, "step again after the wait");
+  assertImport(stepped.calories === 2200 && stepped.adjustKcal === 200 && stepped.adjustOn === today, "a later window sets the offset from the current miss");
 
   const clamped = applyTrendAdjust({ formula: 1600, goal: 1, rate: 0.4, adjust: "7", offset: 0, today, floor });
   assertImport(clamped.calories === 1500 && clamped.adjustKcal === -100 && clamped.adjustOn === today && clamped.blocked === false, "floor clamp stores the offset");
+
+  let heldOffset = 0;
+  let heldOn = null;
+  for (const day of ["2026-11-01", "2026-11-08", "2026-11-15"]) {
+    const step = applyTrendAdjust({
+      formula: 1676,
+      goal: 1.5,
+      rate: 0.9,
+      adjust: "7",
+      offset: heldOffset,
+      adjustOn: heldOn,
+      today: day,
+      floor: calorieFloor(),
+    });
+    assertImport(step.calories === 1376 && step.adjustKcal === -300, "repeat miss does not stack the trend offset");
+    heldOffset = step.adjustKcal;
+    heldOn = step.adjustOn;
+  }
+  const unwound = applyTrendAdjust({
+    formula: 1676,
+    goal: 1.5,
+    rate: 0.9,
+    adjust: "7",
+    offset: -676,
+    adjustOn: "2026-11-01",
+    today: "2026-11-08",
+    floor: calorieFloor(),
+  });
+  assertImport(unwound.calories === 1376 && unwound.adjustKcal === -300, "a due step replaces a stacked offset");
+  const eased = applyTrendAdjust({
+    formula: 1926,
+    goal: 1,
+    rate: 0.9,
+    adjust: "7",
+    offset: 0,
+    adjustOn: null,
+    today: "2026-11-15",
+    floor: calorieFloor(),
+  });
+  assertImport(eased.calories === 1926 && eased.adjustKcal === 0, "0.9 vs 1.0 stays on the formula");
 
   assertImport(parseActiveEnergy("0") === 0, "parse zero active energy");
   assertImport(parseActiveEnergy("350") === 350, "parse active energy");
