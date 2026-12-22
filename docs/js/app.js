@@ -86,7 +86,9 @@ import {
   validateImport,
 } from "./db.js";
 import {
+  daysToGoal,
   goalProgress,
+  latestTrend,
   progressGoals,
   rateMeetsTarget,
   totalLoss,
@@ -119,6 +121,14 @@ const PARENT = {
   categories: "settings",
   sync: "settings",
   import: "settings",
+};
+
+const SCREEN_ICONS = {
+  today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+  meal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16v2a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6v-2z"/><path d="M8 11V8M12 11V6M16 11V8"/></svg>',
+  library: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h6v14H4zM10 5h6v14h-6zM16 7h4v12h-4"/></svg>',
+  weight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M12 9v4M9 16h6"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg>',
 };
 
 const STATUS_VIEWS = new Set(["today", "meal", "select", "serve"]);
@@ -207,6 +217,7 @@ function show(name, title) {
     else button.removeAttribute("aria-current");
   }
   $("screen-title").textContent = title || TITLES[name] || "Calories";
+  $("screen-icon").innerHTML = SCREEN_ICONS[tab] || SCREEN_ICONS.today;
   $("back-btn").hidden = !(name in PARENT);
   $("day-status").hidden = !STATUS_VIEWS.has(name);
 }
@@ -548,8 +559,9 @@ function goalRow(goal, series) {
   const check = el("span", "goal-check", progress.state === "achieved" ? "✓" : "");
   check.setAttribute("aria-hidden", progress.state === "achieved" ? "false" : "true");
   const copy = el("span", "goal-copy");
-  copy.append(el("span", "goal-title", `${formatPounds(goal.pounds)} lb`));
+  const poundsLabel = `${formatPounds(goal.pounds)} lb`;
   if (progress.state === "achieved" || progress.state === "relapsed") {
+    copy.append(el("span", "goal-title", poundsLabel));
     const dayLabel = progress.days === 1 ? "day" : "days";
     copy.append(
       el(
@@ -559,7 +571,14 @@ function goalRow(goal, series) {
       ),
     );
   } else {
-    copy.append(el("span", "goal-meta", "Not reached yet"));
+    const eta = daysToGoal(series, goal.pounds);
+    if (eta != null) {
+      const dayLabel = eta === 1 ? "day" : "days";
+      copy.append(el("span", "goal-title", `${poundsLabel} - Est ${eta} ${dayLabel}`));
+    } else {
+      copy.append(el("span", "goal-title", poundsLabel));
+      copy.append(el("span", "goal-meta", "Not reached yet"));
+    }
   }
   row.append(check, copy);
   li.append(row);
@@ -1242,6 +1261,8 @@ async function renderWeight() {
   const series = trendSeries(logs);
   const profile = targetRecordFor(todayKey(), targets);
   const lbPerWeek = profile && typeof profile.lbPerWeek === "number" ? profile.lbPerWeek : null;
+  const trend = latestTrend(logs);
+  $("weight-trend").textContent = trend == null ? "—" : `${formatPounds(trend)} lb`;
   paintRate($("weight-week"), weeklyRate(series, 7), lbPerWeek);
   paintRate($("weight-month"), weeklyRate(series, 30), lbPerWeek);
   const total = totalLoss(series);
