@@ -796,7 +796,14 @@ function adjustHint(adjust, rate) {
   if (adjust !== "7" && adjust !== "30") return MIFFLIN_HINT;
   const days = adjust === "7" ? "7" : "30";
   if (rate == null) return `${MIFFLIN_HINT} Not enough weigh-ins for a ${days}-day trend yet.`;
-  return `${MIFFLIN_HINT} If the ${days}-day trend is more than 0.1 lb/week off the goal, the target steps by 500 kcal for each pound per week, then waits ${days} days.`;
+  return `${MIFFLIN_HINT} If the ${days}-day trend is more than 0.1 lb/week off the goal, the target moves by 500 kcal for each pound per week of that miss, then waits ${days} days.`;
+}
+
+function targetPreviewText(calories, formula, adjustKcal) {
+  const eat = `Eat ${formatNum(calories)} kcal / day`;
+  if (!adjustKcal) return eat;
+  const sign = adjustKcal > 0 ? "+" : "−";
+  return `${eat} (${formatNum(formula)} formula ${sign} ${formatNum(Math.abs(adjustKcal))} trend)`;
 }
 
 function adjustBaseline(profile, adjust) {
@@ -864,7 +871,8 @@ function paintPreview() {
   }
   const result = resolveCalculated(profile.value, readAdjust());
   const floor = calorieFloor();
-  preview.textContent = `Eat ${formatNum(result.calories)} kcal / day`;
+  const formula = dailyTargetCalories({ ...profile.value, weightLb: settingsTrendLb });
+  preview.textContent = targetPreviewText(result.calories, formula, result.adjustKcal);
   preview.classList.remove("is-current");
   hint.hidden = false;
   hint.textContent = adjustHint(result.adjust, result.rate);
@@ -2007,6 +2015,13 @@ function assertCalorieFormula() {
   if (active !== 2376) throw new Error("calorie activity");
   const low = dailyTargetCalories({ sex: "female", age: 40, heightIn: 60, weightLb: 100, lbPerWeek: 2.5 });
   if (low !== 4) throw new Error("calorie floor fixture");
+  if (targetPreviewText(1926, 1926, 0) !== `Eat ${formatNum(1926)} kcal / day`) throw new Error("preview formula only");
+  if (
+    targetPreviewText(1376, 1676, -300) !==
+    `Eat ${formatNum(1376)} kcal / day (${formatNum(1676)} formula − ${formatNum(300)} trend)`
+  ) {
+    throw new Error("preview trend offset");
+  }
 }
 
 function ensureMealDraft() {
