@@ -353,8 +353,7 @@ function paintStatus(consumed, target, distribution, minutes, burnInfo = null) {
 }
 
 async function loadTodayBudget() {
-  // Settings applies a due trend step in the preview. Today reads the stored target,
-  // which previously picked that step up only when a weigh-in was saved.
+  // Keep Today's stored target in step with the Settings preview.
   await refreshCalculatedTargetIfNeeded();
   const dateKey = todayKey();
   const [targets, burnRow, logs] = await Promise.all([getTargets(), getActiveEnergy(dateKey), getAllWeights()]);
@@ -815,7 +814,7 @@ function adjustHint(adjust, rate) {
   if (adjust !== "7" && adjust !== "30") return MIFFLIN_HINT;
   const days = adjust === "7" ? "7" : "30";
   if (rate == null) return `${MIFFLIN_HINT} Not enough weigh-ins for a ${days}-day trend yet.`;
-  return `${MIFFLIN_HINT} If the ${days}-day trend is more than 0.1 lb/week off the goal, the target moves by 500 kcal for each pound per week of that miss, then waits ${days} days.`;
+  return `${MIFFLIN_HINT} The trend adjustment moves halfway toward the correction for any difference from your goal (500 kcal/day per lb/week). After an adjustment, it waits for a new weigh-in at least ${days} days later.`;
 }
 
 function targetPreviewText(calories, formula, adjustKcal) {
@@ -861,6 +860,7 @@ function resolveCalculated(profile, adjust) {
     formula: dailyTargetCalories({ ...profile, weightLb: settingsTrendLb }),
     goal: profile.lbPerWeek,
     rate: mode === "off" ? null : weeklyRate(settingsSeries, mode === "7" ? 7 : 30),
+    rateOn: settingsSeries.at(-1)?.dateKey,
     adjust: mode,
     offset: baseline.adjustKcal,
     adjustOn: baseline.adjustOn,
@@ -947,7 +947,8 @@ async function renderSettings() {
 async function refreshCalculatedTargetIfNeeded() {
   try {
     const [targets, logs] = await Promise.all([getTargets(), getAllWeights()]);
-    const current = targetRecordFor(todayKey(), targets);
+    const today = todayKey();
+    const current = targetRecordFor(today, targets);
     if (targetMode(current) !== "calculated") return;
     const profile = profileFromTarget(current);
     if (!profile) return;
@@ -960,10 +961,11 @@ async function refreshCalculatedTargetIfNeeded() {
       formula: dailyTargetCalories({ ...profile, weightLb: trendLb }),
       goal: profile.lbPerWeek,
       rate: adjust === "off" ? null : weeklyRate(series, adjust === "7" ? 7 : 30),
+      rateOn: series.at(-1)?.dateKey,
       adjust,
       offset: offset.adjustKcal,
       adjustOn: offset.adjustOn,
-      today: todayKey(),
+      today,
       floor: calorieFloor(),
     });
     if (result.blocked) return;
@@ -975,7 +977,7 @@ async function refreshCalculatedTargetIfNeeded() {
     ) {
       return;
     }
-    await setTarget(todayKey(), result.calories, profileWithAdjust(profile, result, burnScale(current)), "calculated");
+    await setTarget(today, result.calories, profileWithAdjust(profile, result, burnScale(current)), "calculated");
   } catch (error) {
     console.error(error);
   }
