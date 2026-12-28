@@ -37,10 +37,10 @@ export function latestTrend(logs) {
 }
 
 // Null until some weigh-in is on or before the start of the window.
-// The window ends on the latest weigh-in, not on today.
-export function weeklyRate(series, windowDays) {
-  if (!series.length) return null;
-  const end = series[series.length - 1];
+// The window ends on the selected weigh-in (latest by default), not on today.
+export function weeklyRate(series, windowDays, endIndex = series.length - 1) {
+  const end = series[endIndex];
+  if (!end) return null;
   const startKey = addDays(end.dateKey, -windowDays);
   let start = null;
   for (const point of series) {

@@ -1,5 +1,6 @@
 import { APP_ID } from "./channel.js";
 import { localDateKey, targetFor, targetRecordFor, todayKey } from "./dates.js";
+import { trendSeries, weeklyRate } from "./weight.js";
 
 const DB_NAME = APP_ID;
 const DB_VERSION = 6;
@@ -1108,10 +1109,23 @@ function daysBetween(earlier, later) {
   return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
 }
 
-// Blend the held Mifflin offset 50/50 with the current miss (500 kcal per lb/week).
-// Wait for a weigh-in at least one window after the last applied adjustment.
-// No rate yet keeps the formula.
-export function applyTrendAdjust({ formula, goal, rate, rateOn, adjust, offset = 0, adjustOn = null, today, floor }) {
+function desiredTrendKcal(rate, goal) {
+  const missKcal = (rate - goal) * 500;
+  return Math.sign(missKcal) * Math.round(Math.abs(missKcal));
+}
+
+function steppedOffset(formula, previous, desired, floor) {
+  const gap = desired - previous;
+  // Round toward the desired offset so a one-kcal gap can still close.
+  const candidate = previous + Math.sign(gap) * Math.ceil(Math.abs(gap) / 2);
+  const calories = Math.max(floor, formula + candidate);
+  return calories === Math.max(floor, formula + previous) ? null : calories - formula;
+}
+
+// Blend 50/50 with the current miss, once per window of new weigh-ins.
+function applyTrendAdjust({
+  formula, goal, rate, rateOn, adjust, offset = 0, adjustOn = null, adjustStep = null, revised = null, today, floor,
+}) {
   const mode = adjust === "7" || adjust === "30" ? adjust : "off";
   const windowDays = mode === "7" ? 7 : mode === "30" ? 30 : 0;
   const known = windowDays !== 0 && rate != null && Number.isFinite(rate);
@@ -1121,29 +1135,70 @@ export function applyTrendAdjust({ formula, goal, rate, rateOn, adjust, offset =
       adjust: mode,
       adjustKcal: 0,
       adjustOn: null,
+      adjustStep: null,
       blocked: formula < floor,
       rate: null,
     };
   }
-  const previous = Number.isInteger(offset) ? offset : 0;
-  let held = previous;
+  let held = Number.isInteger(offset) ? offset : 0;
   let nextOn = isDateKey(adjustOn) ? adjustOn : null;
+  let nextStep = adjustStep;
+  // Replay only the last step, from its original baseline. A newer weigh-in
+  // does not change the rate through the original endpoint.
+  if (nextStep && (!revised || revised.desiredKcal !== nextStep.desiredKcal || revised.formula !== nextStep.formula)) {
+    const { previousKcal, previousOn } = nextStep;
+    const corrected = revised && steppedOffset(revised.formula, previousKcal, revised.desiredKcal, floor);
+    held = corrected ?? previousKcal;
+    if (corrected == null) {
+      nextOn = previousOn;
+      nextStep = null;
+    } else {
+      nextStep = { ...nextStep, ...revised };
+    }
+  }
   const cooled = isDateKey(rateOn) && isDateKey(today) && rateOn <= today &&
     (nextOn == null || daysBetween(nextOn, rateOn) >= windowDays);
   if (cooled) {
-    const missKcal = (rate - goal) * 500;
-    const desired = Math.sign(missKcal) * Math.round(Math.abs(missKcal));
-    const gap = desired - previous;
-    // Round toward the desired offset so a one-kcal gap can still close.
-    held += Math.sign(gap) * Math.ceil(Math.abs(gap) / 2);
+    const desiredKcal = desiredTrendKcal(rate, goal);
+    const stepped = steppedOffset(formula, held, desiredKcal, floor);
+    if (stepped != null) {
+      nextStep = { rateOn, formula, desiredKcal, previousKcal: held, previousOn: nextOn };
+      nextOn = today;
+      held = stepped;
+    }
   }
-  let calories = formula + held;
-  if (calories < floor) {
-    calories = floor;
-    held = floor - formula;
+  // Clamping alone must not change the stored offset or start a cooldown.
+  return {
+    calories: Math.max(floor, formula + held), adjust: mode, adjustKcal: held,
+    adjustOn: nextOn, adjustStep: nextStep, blocked: false, rate,
+  };
+}
+
+export function resolveTrendTarget(profile, series, adjust, state, today) {
+  const windowDays = adjust === "7" ? 7 : adjust === "30" ? 30 : 0;
+  const end = series.at(-1);
+  const formulaAt = (point) => dailyTargetCalories({ ...profile, weightLb: point.trend });
+  let revised = null;
+  if (windowDays && state.adjustStep) {
+    const index = series.findIndex((point) => point.dateKey === state.adjustStep.rateOn);
+    if (index >= 0) {
+      const rate = weeklyRate(series, windowDays, index);
+      if (rate != null) revised = { formula: formulaAt(series[index]), desiredKcal: desiredTrendKcal(rate, profile.lbPerWeek) };
+    }
   }
-  if (cooled && held !== previous) nextOn = today;
-  return { calories, adjust: mode, adjustKcal: held, adjustOn: nextOn, blocked: false, rate };
+  return applyTrendAdjust({
+    formula: formulaAt(end),
+    goal: profile.lbPerWeek,
+    rate: windowDays ? weeklyRate(series, windowDays) : null,
+    rateOn: end.dateKey,
+    adjust,
+    offset: state.adjustKcal,
+    adjustOn: state.adjustOn,
+    adjustStep: state.adjustStep,
+    revised,
+    today,
+    floor: calorieFloor(),
+  });
 }
 
 export function validProfile(profile) {
@@ -1179,11 +1234,22 @@ export function targetAdjust(record) {
   return record && (record.adjust === "7" || record.adjust === "30") ? record.adjust : "off";
 }
 
+function readAdjustStep(step, adjustOn) {
+  if (!isDateKey(step?.rateOn) || !isDateKey(adjustOn) || step.rateOn > adjustOn ||
+      !Number.isSafeInteger(step.formula) || !Number.isSafeInteger(step.desiredKcal) ||
+      !Number.isSafeInteger(step.previousKcal)) return null;
+  const previousOn = step.previousOn ?? null;
+  if (previousOn != null && (!isDateKey(previousOn) || previousOn >= step.rateOn)) return null;
+  const { rateOn, formula, desiredKcal, previousKcal } = step;
+  return { rateOn, formula, desiredKcal, previousKcal, previousOn };
+}
+
 export function targetOffset(record) {
-  if (targetAdjust(record) === "off") return { adjustKcal: 0, adjustOn: null };
+  if (targetAdjust(record) === "off") return { adjustKcal: 0, adjustOn: null, adjustStep: null };
   return {
     adjustKcal: Number.isInteger(record.adjustKcal) ? record.adjustKcal : 0,
     adjustOn: isDateKey(record.adjustOn) ? record.adjustOn : null,
+    adjustStep: readAdjustStep(record.adjustStep, record.adjustOn),
   };
 }
 
@@ -1201,6 +1267,8 @@ export function setTarget(effectiveDate, calories, profile = null, mode = "manua
       record.adjust = profile.adjust;
       record.adjustKcal = Number.isInteger(profile.adjustKcal) ? profile.adjustKcal : 0;
       if (isDateKey(profile.adjustOn)) record.adjustOn = profile.adjustOn;
+      const step = readAdjustStep(profile.adjustStep, record.adjustOn);
+      if (step) record.adjustStep = step;
     }
     if (profile.burnScale === 25 || profile.burnScale === 50 || profile.burnScale === 75) {
       record.burnScale = profile.burnScale;
@@ -1519,6 +1587,10 @@ function copyAdjust(raw, index) {
       fail(`Calorie target ${index} has an invalid adjust date.`);
     }
     extra.adjustOn = raw.adjustOn;
+  }
+  if (raw.adjustStep != null) {
+    extra.adjustStep = readAdjustStep(raw.adjustStep, extra.adjustOn);
+    if (!extra.adjustStep) fail(`Calorie target ${index} has an invalid trend adjustment step.`);
   }
   return extra;
 }
@@ -2040,6 +2112,16 @@ function selfCheckImport() {
   assertImport(adjustedImport.targets[0].adjust === "30", "import keeps adjust window");
   assertImport(adjustedImport.targets[0].adjustKcal === -150, "import keeps calorie offset");
   assertImport(adjustedImport.targets[0].adjustOn === "2026-11-01", "import keeps adjust date");
+  assertImport(targetOffset(adjustedImport.targets[0]).adjustStep == null, "legacy offset has no replay inputs");
+  const step = { rateOn: "2026-10-31", formula: 1950, desiredKcal: -300, previousKcal: 0, previousOn: "2026-10-01" };
+  const withStep = { ...adjustedImport.targets[0], adjustStep: step };
+  const replayBackup = { ...adjustedImport, schemaVersion: SCHEMA_VERSION, targets: [withStep] };
+  const replayImport = validateImport(replayBackup);
+  assertImport(JSON.stringify(replayImport.targets[0].adjustStep) === JSON.stringify(step), "import keeps replay inputs");
+  assertImportFails(
+    () => validateImport({ ...replayBackup, targets: [{ ...withStep, adjustStep: { ...step, rateOn: "2026-11-02" } }] }),
+    "trend adjustment step",
+  );
   const scaleBackup = (burnScale) => ({
     schemaVersion: 4,
     foods: [],
@@ -2374,6 +2456,33 @@ function selfCheckCategories() {
   );
 }
 
+function selfCheckTrendReplay() {
+  const profile = { sex: "male", age: 40, heightIn: 70, lbPerWeek: 1 };
+  const today = "2026-12-08";
+  const first = { dateKey: "2026-12-01", pounds: 200 };
+  const latest = (pounds) => ({ dateKey: today, pounds });
+  const resolve = (logs, state = {}, date = today) => resolveTrendTarget(profile, trendSeries(logs), "7", state, date);
+  const typo = resolve([first, latest(200)]);
+  assertImport(typo.adjustKcal === -250 && typo.adjustStep.rateOn === today, "applied step remembers its source");
+
+  const tomorrow = "2026-12-09";
+  const early = { dateKey: tomorrow, pounds: 205 };
+  const repeated = resolve([first, latest(200), early], typo, tomorrow);
+  assertImport(repeated.adjustKcal === -250 && repeated.adjustStep === typo.adjustStep, "an early new weigh-in does not replay the old step");
+  const edited = resolve([first, latest(195), early], repeated, tomorrow);
+  assertImport(edited.adjustKcal === -125 && edited.adjustOn === today, "edit replays the original rate window and baseline without restarting cooldown");
+  const refreshed = resolve([first, latest(195), early], edited, tomorrow);
+  assertImport(refreshed.adjustKcal === -125 && refreshed.adjustStep === edited.adjustStep, "refresh does not apply the corrected step twice");
+  const onGoal = resolve([first, latest(190)], edited);
+  assertImport(onGoal.adjustKcal === 0 && onGoal.adjustOn == null && onGoal.adjustStep == null, "correcting the rate to goal removes the unnecessary adjustment");
+
+  const history = [{ dateKey: "2026-11-24", pounds: 200 }, { ...first, pounds: 190 }];
+  const baseline = { adjustKcal: 20, adjustOn: first.dateKey };
+  const withStep = resolve([...history, latest(199)], baseline);
+  const deleted = resolve(history, withStep);
+  assertImport(deleted.rate === 1 && deleted.adjustKcal === 20 && deleted.adjustOn === first.dateKey && !deleted.adjustStep, "deleting the source restores the preceding offset and cooldown");
+}
+
 function selfCheckTrendAdjust() {
   assertImport(calorieFloor() === 1000, "calorie floor");
   const today = "2026-11-28";
@@ -2430,6 +2539,14 @@ function selfCheckTrendAdjust() {
 
   const clamped = adjustTarget({ formula: 1600, rate: 0.4 });
   assertImport(clamped.calories === 1500 && clamped.adjustKcal === -100 && clamped.adjustOn === today && clamped.blocked === false, "floor clamp stores the offset");
+  const atFloor = adjustTarget({ formula: 1599, rate: 0.8, offset: -100, adjustOn: "2026-11-21" });
+  assertImport(atFloor.calories === 1500 && atFloor.adjustKcal === -100 && atFloor.adjustOn === "2026-11-21", "floor-only change leaves offset and cooldown alone");
+  const aboveFloor = adjustTarget({ formula: 1599, rate: 1.2, offset: atFloor.adjustKcal, adjustOn: atFloor.adjustOn });
+  assertImport(aboveFloor.calories === 1599 && aboveFloor.adjustOn === today, "a real increase can lift the target off the floor");
+  const pinned = adjustTarget({ formula: 1400, rate: 1.3 });
+  const pinnedAgain = adjustTarget({ formula: 1400, rate: 1.3, offset: pinned.adjustKcal, adjustOn: pinned.adjustOn });
+  assertImport(pinnedAgain.calories === 1500 && pinnedAgain.adjustKcal === 0 && pinnedAgain.adjustOn == null, "repeated refresh at the floor does not create an offset");
+  selfCheckTrendReplay();
 
   let heldOffset = 0;
   let heldOn = null;
