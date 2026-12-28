@@ -20,7 +20,6 @@ import {
   LOSS_RATES,
   activityFactor,
   addEntry,
-  applyTrendAdjust,
   calorieFloor,
   dailyTargetCalories,
   defaultCategories,
@@ -65,6 +64,7 @@ import {
   parsePositiveInt,
   putEntry,
   replaceAll,
+  resolveTrendTarget,
   SERVING_MAX,
   saveCategories,
   saveDistribution,
@@ -819,13 +819,14 @@ function adjustHint(adjust, rate) {
 
 function targetPreviewText(calories, formula, adjustKcal) {
   const eat = `Eat ${formatNum(calories)} kcal / day`;
+  if (calories > formula + adjustKcal) return `${eat} (minimum applied)`;
   if (!adjustKcal) return eat;
   const sign = adjustKcal > 0 ? "+" : "−";
   return `${eat} (${formatNum(formula)} formula ${sign} ${formatNum(Math.abs(adjustKcal))} trend)`;
 }
 
 function adjustBaseline(profile, adjust) {
-  const empty = { adjustKcal: 0, adjustOn: null };
+  const empty = targetOffset(null);
   if (!settingsTarget || targetMode(settingsTarget) !== "calculated") return empty;
   const stored = profileFromTarget(settingsTarget);
   if (!stored) return empty;
@@ -848,25 +849,14 @@ function profileWithAdjust(profile, result, scale) {
     saved.adjust = result.adjust;
     saved.adjustKcal = result.adjustKcal;
     if (result.adjustOn) saved.adjustOn = result.adjustOn;
+    if (result.adjustStep) saved.adjustStep = result.adjustStep;
   }
   if (scale === 25 || scale === 50 || scale === 75) saved.burnScale = scale;
   return saved;
 }
 
 function resolveCalculated(profile, adjust) {
-  const mode = adjust === "7" || adjust === "30" ? adjust : "off";
-  const baseline = adjustBaseline(profile, mode);
-  return applyTrendAdjust({
-    formula: dailyTargetCalories({ ...profile, weightLb: settingsTrendLb }),
-    goal: profile.lbPerWeek,
-    rate: mode === "off" ? null : weeklyRate(settingsSeries, mode === "7" ? 7 : 30),
-    rateOn: settingsSeries.at(-1)?.dateKey,
-    adjust: mode,
-    offset: baseline.adjustKcal,
-    adjustOn: baseline.adjustOn,
-    today: todayKey(),
-    floor: calorieFloor(),
-  });
+  return resolveTrendTarget(profile, settingsSeries, adjust, adjustBaseline(profile, adjust), todayKey());
 }
 
 function paintPreview() {
@@ -956,24 +946,15 @@ async function refreshCalculatedTargetIfNeeded() {
     const trendLb = series.length ? series[series.length - 1].trend : null;
     if (!trendWeightOk(trendLb)) return;
     const adjust = targetAdjust(current);
-    const offset = targetOffset(current);
-    const result = applyTrendAdjust({
-      formula: dailyTargetCalories({ ...profile, weightLb: trendLb }),
-      goal: profile.lbPerWeek,
-      rate: adjust === "off" ? null : weeklyRate(series, adjust === "7" ? 7 : 30),
-      rateOn: series.at(-1)?.dateKey,
-      adjust,
-      offset: offset.adjustKcal,
-      adjustOn: offset.adjustOn,
-      today,
-      floor: calorieFloor(),
-    });
+    const state = targetOffset(current);
+    const result = resolveTrendTarget(profile, series, adjust, state, today);
     if (result.blocked) return;
     if (
       current.calories === result.calories &&
-      targetAdjust(current) === result.adjust &&
-      (current.adjustKcal || 0) === result.adjustKcal &&
-      (current.adjustOn || null) === result.adjustOn
+      adjust === result.adjust &&
+      state.adjustKcal === result.adjustKcal &&
+      state.adjustOn === result.adjustOn &&
+      state.adjustStep === result.adjustStep
     ) {
       return;
     }
@@ -2039,6 +2020,9 @@ function assertCalorieFormula() {
   const low = dailyTargetCalories({ sex: "female", age: 40, heightIn: 60, weightLb: 100, lbPerWeek: 2.5 });
   if (low !== 4) throw new Error("calorie floor fixture");
   if (targetPreviewText(1926, 1926, 0) !== `Eat ${formatNum(1926)} kcal / day`) throw new Error("preview formula only");
+  if (targetPreviewText(1000, 999, 0) !== `Eat ${formatNum(1000)} kcal / day (minimum applied)`) {
+    throw new Error("preview calorie minimum");
+  }
   if (
     targetPreviewText(1376, 1676, -300) !==
     `Eat ${formatNum(1376)} kcal / day (${formatNum(1676)} formula − ${formatNum(300)} trend)`
