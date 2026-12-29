@@ -29,10 +29,6 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - name: Fetch main and dev
-        run: |
-          git fetch origin main --tags
-          git fetch origin dev || true
       - uses: actions/configure-pages@v6
       - name: Assemble site
         run: |
